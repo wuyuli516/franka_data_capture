@@ -158,6 +158,16 @@ def test_startup_animation_reads_local_follow_status(http):
     assert request(http, "GET", "/api/follow/status", Origin="http://example.org")[0] == 403
 
 
+def test_following_animation_reads_episode_alignment(http):
+    http.follow = SimpleNamespace(status=lambda: {"phase": "following"})
+    preview = {"return_phase": "awaiting_leader", "leader_online": True}
+    http.collector.alignment_preview = lambda: preview
+    assert request(http, "GET", "/api/follow/status")[2] == {
+        "phase": "following",
+        "episode_alignment": preview,
+    }
+
+
 def test_output_directory_routes_show_default_and_update_destination(http):
     original = request(http, "GET", "/api/datasets")[2]["paths"]
     assert original["current"] == original["default"]

@@ -97,7 +97,7 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor:pointer }
 <p id="startup-follower-gaps"></p>
 </div>
 <details id="alignment-preview" class="alignment-preview" data-live-alignment open hidden>
-<summary>实时对齐动画</summary>
+<summary id="alignment-title">实时对齐动画</summary>
 <div class="alignment-content">
 <p>两臂分别以各自的底座为参考。小主臂用简化骨架显示关节方向。</p>
 <div class="alignment-toolbar">
@@ -123,11 +123,11 @@ aria-label="小主臂骨架，可拖动或用方向键旋转">小主臂骨架</c
 <canvas id="alignment-follower" width="420" height="265" tabindex="0"
 aria-label="大臂骨架，可拖动或用方向键旋转">大臂骨架</canvas></figure>
 </div>
-<p>拖动旋转，滚轮或「＋／−」缩放，两幅图同步。虚线是启动目标，点击关节可看旋转方向。</p>
+<p>拖动旋转，滚轮或「＋／−」缩放，两幅图同步。虚线是对齐目标，点击关节可看旋转方向。</p>
 <div class="alignment-scroll">
 <table class="alignment-grid">
 <thead><tr><th scope="col">关节</th><th scope="col">小主臂 / 目标</th>
-<th scope="col">启动偏差</th><th scope="col">往哪调</th><th scope="col">调整趋势</th></tr></thead>
+<th scope="col">对齐偏差</th><th scope="col">往哪调</th><th scope="col">调整趋势</th></tr></thead>
 <tbody id="alignment-joints"></tbody>
 </table>
 </div>
@@ -769,7 +769,10 @@ class OperatorHandler(BaseHTTPRequestHandler):
             self._respond(200, _ALIGNMENT_MODULE.read_bytes(), "text/javascript; charset=utf-8")
         elif self.path == "/api/follow/status":
             follow = getattr(self.server, "follow", None)
-            self._json(200, follow.status() if follow else {"phase": "unmanaged"})
+            status = follow.status() if follow else {"phase": "unmanaged"}
+            if status.get("phase") == "following":
+                status["episode_alignment"] = self.server.collector.alignment_preview()
+            self._json(200, status)
         elif self.path == "/api/status":
             status = self.server.collector.status()
             follow = getattr(self.server, "follow", None)

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from franka_capture.episode import analyze, read_episode, select_frames
+from franka_capture.episode import DUAL_ALIGNMENT_TRIM_HEAD, analyze, read_episode, select_frames
 from franka_capture.export import build_bundle, export_episode
 from franka_capture.telemetry import Cycle
 
@@ -168,6 +168,49 @@ def test_camera_pair_cannot_reuse_robot_telemetry_to_fill_a_slow_stream(tmp_path
     manifest = raw_episode(root, robot_period=50_000_000)
     manifest["max_skew_ns"] = 35_000_000
     with pytest.raises(ValueError, match="robot.*(skew|cycle)"):
+        analyze(root, manifest)
+
+
+def _left_frame_gap(root, first_after_gap, *, pre_roll=False):
+    index = root / "cameras" / "left" / "frames.jsonl"
+    rows = [json.loads(line) for line in index.read_text().splitlines()]
+    if pre_roll:
+        for name in ("received_monotonic_ns", "received_wall_time_ns"):
+            rows[0][name] -= 70_000_000
+    for row in rows[first_after_gap:]:
+        for stream in ("rgb", "depth"):
+            row[f"{stream}_frame_number"] += 2
+            row[f"{stream}_sdk_timestamp_ms"] += 2_000 / 30
+    index.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return index
+
+
+def test_trim_head_keeps_raw_frames_without_repeating_exported_samples(tmp_path):
+    root = tmp_path / "leading-gap"
+    manifest = {**raw_episode(root), "dual_alignment": DUAL_ALIGNMENT_TRIM_HEAD}
+    index = _left_frame_gap(root, 1, pre_roll=True)
+    original = index.read_bytes()
+    publish(root, manifest)
+    result = read_episode(root)
+    selected = select_frames(result, 30)
+    assert result.report["head_trim"]["missing_head_frames_by_role"]["left"] == {
+        "rgb": 2,
+        "depth": 2,
+    }
+    assert result.report["head_trim"]["excluded_head_frames_by_role"] == {"left": 1, "right": 1}
+    assert len(selected) == 7
+    for role in ("left", "right"):
+        assert [s.frames_by_camera[role].seq for s in selected] == list(range(1, 8))
+    assert len({s.cycle.seq for s in selected}) == len(selected)
+    assert index.read_bytes() == original
+
+
+@pytest.mark.parametrize("first_after_gap", [1, 4])
+def test_trim_head_rejects_a_gap_after_the_first_valid_pair(tmp_path, first_after_gap):
+    root = tmp_path / "interior-gap"
+    manifest = {**raw_episode(root), "dual_alignment": DUAL_ALIGNMENT_TRIM_HEAD}
+    _left_frame_gap(root, first_after_gap)
+    with pytest.raises(ValueError, match="left camera dropped frames mid-episode"):
         analyze(root, manifest)
 
 

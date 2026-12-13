@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  adjustment, armPose, comparisonTrend, orbitView, zoomView,
+  adjustment, alignmentDifferences, armPose, comparisonTrend, orbitView, zoomView,
 } from "../src/franka_capture/startup_alignment.mjs";
 
 test("FR3 origins and rotations preserve joint order and the direction of J1", () => {
@@ -50,4 +50,14 @@ test("zoom steps are reversible and bounded", () => {
   assert.ok(Math.abs(zoomView(zoomView(1, 1), -1) - 1) < 1e-10);
   assert.equal(zoomView(1, 100), 2.8);
   assert.equal(zoomView(1, -100), 0.6);
+});
+
+test("return handoff guides against the larger of target and follower joint errors", () => {
+  const data = {
+    return_phase: "awaiting_leader", leader_online: true, target_joints_deg: [-1, 4],
+    follower_joints_deg: [-5, 2], target_gripper_pp: -6,
+  };
+  assert.deepEqual(alignmentDifferences(data), [-5, 4, -6]);
+  assert.deepEqual(alignmentDifferences({...data, return_phase: "idle"}), [-1, 4, -6]);
+  assert.deepEqual(alignmentDifferences({...data, leader_online: false}), []);
 });

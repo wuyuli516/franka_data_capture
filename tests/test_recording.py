@@ -213,7 +213,7 @@ def test_camera_frame_loss_is_reported_instead_of_filled(capture, monkeypatch):
 
     monkeypatch.setattr(collector.camera.recorder, "submit", skip_one)
     time.sleep(0.14)
-    with pytest.raises(CaptureError, match="lost, repeated or reset"):
+    with pytest.raises(CaptureError, match=r"lost, repeated or reset \(RGB \d+ -> \d+, depth "):
         collector.finish("save")
     assert Path(collector.status()["last"]["path"]).suffix == ".partial"
 

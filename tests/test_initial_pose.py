@@ -1,4 +1,5 @@
 import json
+import math
 import time
 from dataclasses import replace
 
@@ -143,3 +144,24 @@ def test_leader_alignment_reports_the_differences_that_gate_recording(tmp_path):
     assert report["gripper_error_pp"] == pytest.approx(20)
     assert not report["gripper_aligned"]
     assert gate.status(measured, False)["leader_alignment"] is None
+
+    held = replace(measured, requested=(0.0,) * 7 + (0.65,))
+    preview = gate.alignment_preview(held)
+    assert preview["return_phase"] == "awaiting_leader"
+    assert preview["leader_angles_deg"][1] == pytest.approx(math.degrees(-0.12))
+    assert preview["follower_joints_deg"][2] == pytest.approx(math.degrees(0.06))
+    assert preview["target_opening"] == pytest.approx(0.35)
+    assert preview["leader_opening"] == pytest.approx(0.55)
+    assert preview["follower_opening"] == pytest.approx(0.8)
+    assert preview["gripper_limit_pp"] == 5
+
+    returning = replace(held, return_status=(gate.request_id, "returning", ""))
+    preview = gate.alignment_preview(returning)
+    assert preview["follower_online"] and not preview["leader_online"]
+    assert "leader_angles_deg" not in preview
+
+    manual = replace(held, return_status=(gate.request_id, "idle", "too far"))
+    preview = gate.alignment_preview(manual)
+    assert preview["return_phase"] == "failed" and preview["leader_online"]
+    assert preview["leader_angles_deg"] == [0.0] * 7
+    assert preview["target_opening"] == pytest.approx(0.8)

@@ -17,6 +17,8 @@ from .telemetry import Cycle
 FORMAT = "franka_capture_v1"
 FORMAT_MULTI = "franka_capture_v2"
 DUAL_ALIGNMENT = "latest_camera_causal_v1"
+DUAL_ALIGNMENT_TRIM_HEAD = "timestamp_causal_trim_head_v2"
+_CAUSAL_POLICIES = (DUAL_ALIGNMENT, DUAL_ALIGNMENT_TRIM_HEAD)
 
 
 def camera_directories(manifest: dict) -> dict[str, Path]:
@@ -56,6 +58,16 @@ class FrameRecord:
     @property
     def timestamp_ns(self) -> int:
         return max(self.rgb_ns, self.depth_ns)
+
+
+@dataclass(frozen=True)
+class FrameGap:
+    """A forward SDK frame-number gap between two recorded RGB-D frames."""
+
+    before_ns: int
+    after_ns: int
+    missing: tuple[int, int]
+    detail: str
 
 
 @dataclass(frozen=True)
@@ -118,7 +130,7 @@ def _sdk_stamp(row: dict, name: str) -> tuple[str, float]:
 
 
 def _frames(
-    root: Path, directory: Path, camera: dict, digest
+    root: Path, directory: Path, camera: dict, digest, *, gaps: list[FrameGap] | None = None
 ) -> tuple[list[FrameRecord], tuple[str, str]]:
     complete = _load(root, directory / "COMPLETE.json")
     rows = _load(root, directory / "frames.jsonl", lines=True)
@@ -152,10 +164,26 @@ def _frames(
         times = (arrived, rgb_stamp, depth_stamp)
         if previous_domains is not None and domains != previous_domains:
             raise ValueError("camera timestamp domain changed")
-        if previous_numbers is not None and any(
-            n != p + 1 for n, p in zip(numbers, previous_numbers, strict=True)
-        ):
-            raise ValueError("camera frame was lost, repeated or reset")
+        if previous_numbers is not None:
+            jumps = [
+                f"{stream} {previous} -> {current}"
+                for stream, previous, current in zip(
+                    ("RGB", "depth"), previous_numbers, numbers, strict=True
+                )
+                if current != previous + 1
+            ]
+            if jumps:
+                detail = ", ".join(jumps)
+                if gaps is None or any(
+                    n <= p for p, n in zip(previous_numbers, numbers, strict=True)
+                ):
+                    raise ValueError(f"camera frame was lost, repeated or reset ({detail})")
+                assert previous_times is not None
+                missing = (
+                    numbers[0] - previous_numbers[0] - 1,
+                    numbers[1] - previous_numbers[1] - 1,
+                )
+                gaps.append(FrameGap(previous_times[0], arrived, missing, detail))
         if previous_times is not None and any(
             a <= b for a, b in zip(times, previous_times, strict=True)
         ):
@@ -302,12 +330,21 @@ def _dual_samples(
     stale: int,
     *,
     latest_causal: bool,
+    match_by_timestamp: bool = False,
 ) -> tuple[list[Sample], list[int]]:
     rates = {role: camera["configuration"]["fps"] for role, camera in cameras.items()}
-    usable = {
-        role: _dual_stream(stream, start, end, stale, rates[role], role)
-        for role, stream in frames.items()
-    }
+    if match_by_timestamp:
+        usable = {
+            role: [frame for frame in stream if start <= frame.timestamp_ns <= end]
+            for role, stream in frames.items()
+        }
+        if any(len(stream) < 2 for stream in usable.values()):
+            raise ValueError("not enough frames within the dual camera recording interval")
+    else:
+        usable = {
+            role: _dual_stream(stream, start, end, stale, rates[role], role)
+            for role, stream in frames.items()
+        }
     anchor, other = sorted(rates, key=rates.__getitem__)
     partner = usable[other]
     stamps = [frame.timestamp_ns for frame in partner]
@@ -324,8 +361,10 @@ def _dual_samples(
             continue  # Independent camera starts and stops can straddle a sample boundary.
         first = previous_frame + 1
         if first == len(stamps):
+            if match_by_timestamp:
+                break
             raise ValueError(f"{other} camera ran out of frames during alignment")
-        if same_rate and previous_frame >= 0:
+        if same_rate and previous_frame >= 0 and not match_by_timestamp:
             # At equal rates preserve ordinal correspondence through arrival jitter.
             j = first
         else:
@@ -335,6 +374,8 @@ def _dual_samples(
                 key=lambda k: abs(stamps[k] - stamp),
             )
         if (pair_offset := abs(stamp - stamps[j])) > skew:
+            if match_by_timestamp:
+                continue  # An unmatched frame is neither repeated nor paired beyond the window.
             if latest_causal:
                 raise ValueError(
                     f"{other} camera clock skew {pair_offset / 1e6:.1f} ms against {anchor} "
@@ -352,6 +393,8 @@ def _dual_samples(
         i = bisect_left(observations, target, lo=first, hi=last)
         candidates = [k for k in (i - 1, i) if first <= k < last]
         if not candidates:
+            if match_by_timestamp and not matched:
+                continue
             if latest_causal:
                 raise ValueError(
                     f"latest camera/robot has no unused causal command within {skew / 1e6:g} ms"
@@ -361,6 +404,8 @@ def _dual_samples(
         error = max(observations[k] - low, high - observations[k])
         if latest_causal:
             if (robot_offset := abs(observations[k] - high)) > skew:
+                if match_by_timestamp and not matched:
+                    continue
                 raise ValueError(
                     f"latest camera/robot observation skew {robot_offset / 1e6:.1f} ms "
                     f"exceeds {skew / 1e6:g} ms"
@@ -374,15 +419,51 @@ def _dual_samples(
     return matched, errors
 
 
+def _validate_trimmed_head(
+    first: Sample,
+    camera_frames: dict[str, list[FrameRecord]],
+    cameras: dict[str, dict],
+    camera_gaps: dict[str, list[FrameGap]],
+    start: int,
+    end: int,
+    stale: int,
+) -> dict:
+    assert first.frames_by_camera is not None
+    if first.target_ns - start > stale:
+        raise ValueError("no aligned camera and robot sample near the start of the episode")
+    excluded, missing = {}, {}
+    for role, frame in first.frames_by_camera.items():
+        boundary = frame.timestamp_ns
+        before_first = []
+        for gap in camera_gaps[role]:
+            if gap.before_ns >= boundary and gap.after_ns <= end:
+                raise ValueError(f"{role} camera dropped frames mid-episode ({gap.detail})")
+            if gap.before_ns < boundary:
+                before_first.append(gap)
+        fps = cameras[role]["configuration"]["fps"]
+        _dual_stream(camera_frames[role], boundary, end, stale, fps, role)
+        excluded[role] = frame.seq
+        missing[role] = {
+            "rgb": sum(gap.missing[0] for gap in before_first),
+            "depth": sum(gap.missing[1] for gap in before_first),
+        }
+    return {
+        "leading_cut_ms": round((first.target_ns - start) / 1e6, 3),
+        "excluded_head_frames_by_role": excluded,
+        "missing_head_frames_by_role": missing,
+    }
+
+
 def analyze(root: Path, manifest: dict) -> Episode:
     """Validate camera files and pair whole cycles with images on the host clock."""
     root = root.resolve(strict=True)
     directories = camera_directories(manifest)
     dual = manifest["format"] == FORMAT_MULTI
     policy = manifest.get("dual_alignment")
-    if policy is not None and (not dual or policy != DUAL_ALIGNMENT):
+    if policy is not None and (not dual or policy not in _CAUSAL_POLICIES):
         raise ValueError("unsupported episode alignment policy")
-    latest_causal = policy == DUAL_ALIGNMENT
+    latest_causal = policy in _CAUSAL_POLICIES
+    trim_head = policy == DUAL_ALIGNMENT_TRIM_HEAD
     start, end = _integer(manifest, "start_ns", 1), _integer(manifest, "end_ns", 1)
     skew = _integer(manifest, "max_skew_ns", 1)
     stale = _integer(manifest, "stale_ns", 1)
@@ -393,12 +474,16 @@ def analyze(root: Path, manifest: dict) -> Episode:
     digest = hashlib.sha256()
     digest.update(hashlib.sha256(_within(root, root / "robot.jsonl").read_bytes()).digest())
     camera_frames, camera_domains = {}, {}
+    camera_gaps: dict[str, list[FrameGap]] = {role: [] for role in directories}
     for role, directory in directories.items():
         try:
             for file in ("manifest.json", "frames.jsonl", "COMPLETE.json"):
                 path = _within(root, root / directory / file)
                 digest.update(hashlib.sha256(path.read_bytes()).digest())
-            camera_frames[role], domains = _frames(root, directory, cameras[role], digest)
+            gaps = camera_gaps[role] if trim_head else None
+            camera_frames[role], domains = _frames(
+                root, directory, cameras[role], digest, gaps=gaps
+            )
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             if not dual:
                 raise
@@ -409,7 +494,15 @@ def analyze(root: Path, manifest: dict) -> Episode:
     frames = camera_frames[primary]
     if dual:
         matched, errors = _dual_samples(
-            camera_frames, cameras, cycles, start, end, skew, stale, latest_causal=latest_causal
+            camera_frames,
+            cameras,
+            cycles,
+            start,
+            end,
+            skew,
+            stale,
+            latest_causal=latest_causal,
+            match_by_timestamp=trim_head,
         )
     else:
         matched, errors = _single_samples(frames, cycles, start, end, skew)
@@ -450,7 +543,7 @@ def analyze(root: Path, manifest: dict) -> Episode:
             max_robot_to_latest_offset_ms=round(max(observation_ns) / 1e6, 3),
             max_command_after_latest_ms=round(max(command_ns) / 1e6, 3),
         )
-    return Episode(
+    result = Episode(
         root,
         manifest,
         cameras[primary],
@@ -461,6 +554,13 @@ def analyze(root: Path, manifest: dict) -> Episode:
         cameras if dual else None,
         {role: tuple(stream) for role, stream in camera_frames.items()} if dual else None,
     )
+    if trim_head:
+        report["head_trim"] = _validate_trimmed_head(
+            matched[0], camera_frames, cameras, camera_gaps, start, end, stale
+        )
+        native_fps = min(camera["configuration"]["fps"] for camera in cameras.values())
+        select_frames(result, native_fps)
+    return result
 
 
 def read_episode(path: Path) -> Episode:
@@ -516,7 +616,7 @@ def select_frames(episode: Episode, fps: int) -> tuple[Sample, ...]:
         # older frame's offset from that pair was checked during raw analysis.
         if (
             sample.frames_by_camera
-            and episode.manifest.get("dual_alignment") != DUAL_ALIGNMENT
+            and episode.manifest.get("dual_alignment") not in _CAUSAL_POLICIES
             and any(
                 abs(frame.timestamp_ns - target) > episode.manifest["max_skew_ns"]
                 for frame in sample.frames_by_camera.values()

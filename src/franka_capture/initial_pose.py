@@ -112,8 +112,7 @@ class InitialPoseGate:
         except OSError as exc:
             self.request_error = str(exc)
 
-    def status(self, cycle: Cycle | None, fresh: bool) -> dict:
-        pose = self.pose
+    def _return_status(self, cycle: Cycle | None) -> tuple[str, str]:
         phase, error = "idle", ""
         if self.request_id and self.request_error:
             phase, error = "failed", self.request_error
@@ -127,6 +126,64 @@ class InitialPoseGate:
                 phase = "pending"
             else:
                 phase, error = "failed", "the follower did not acknowledge the return"
+        return phase, error
+
+    def alignment_preview(self, cycle: Cycle) -> dict | None:
+        """Show live telemetry against the start pose without issuing commands."""
+        if self.pose is None or self.editing:
+            return None
+        phase, _ = self._return_status(cycle)
+        target_joints = self.pose.joints_rad
+        target_opening = self.pose.gripper_open_m / MAX_OPEN_M
+        joint_limit = JOINT_TOLERANCE_RAD
+        gripper_limit = GRIPPER_TOLERANCE_M / MAX_OPEN_M
+        leader_joints = None
+        leader_opening = None
+        # The outgoing command holds the follower during the handoff. Reconstruct
+        # the actual leader reading from its signed difference to that command.
+        if phase == "awaiting_leader" and (alignment := cycle.leader_alignment) is not None:
+            target_joints = cycle.requested[:7]
+            target_opening = 1 - cycle.requested[-1]
+            leader_joints = tuple(
+                target + delta
+                for target, delta in zip(target_joints, alignment.target_rad, strict=True)
+            )
+            leader_opening = target_opening + alignment.opening
+            joint_limit = gripper_limit = alignment.tolerance
+        elif phase in ("idle", "failed"):
+            leader_joints = cycle.requested[:7]
+            leader_opening = 1 - cycle.requested[-1]
+
+        preview = {
+            "return_phase": phase,
+            "target_angles_deg": [math.degrees(q) for q in target_joints],
+            "target_opening": target_opening,
+            "follower_online": True,
+            "follower_angles_deg": [math.degrees(q) for q in cycle.feedback[:7]],
+            "follower_opening": cycle.feedback[-1],
+            "leader_online": leader_joints is not None,
+            "joint_limit_deg": math.degrees(joint_limit),
+            "gripper_limit_pp": gripper_limit * 100,
+        }
+        if leader_joints is not None and leader_opening is not None:
+            preview.update(
+                leader_angles_deg=[math.degrees(q) for q in leader_joints],
+                leader_opening=min(1.0, max(0.0, leader_opening)),
+                target_joints_deg=[
+                    math.degrees(q - target)
+                    for q, target in zip(leader_joints, target_joints, strict=True)
+                ],
+                target_gripper_pp=(leader_opening - target_opening) * 100,
+            )
+            if phase == "awaiting_leader" and cycle.leader_alignment is not None:
+                preview["follower_joints_deg"] = [
+                    math.degrees(q) for q in cycle.leader_alignment.follower_rad
+                ]
+        return preview
+
+    def status(self, cycle: Cycle | None, fresh: bool) -> dict:
+        pose = self.pose
+        phase, error = self._return_status(cycle)
         joints, gripper = (
             pose.deltas(cycle) if pose is not None and cycle is not None and fresh else (None, None)
         )

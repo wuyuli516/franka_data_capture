@@ -18,7 +18,14 @@ from uuid import uuid4
 
 from camera_realsense_d435i.manager import CaptureManager
 
-from .episode import DUAL_ALIGNMENT, FORMAT, FORMAT_MULTI, analyze, atomic_json, camera_directories
+from .episode import (
+    DUAL_ALIGNMENT_TRIM_HEAD,
+    FORMAT,
+    FORMAT_MULTI,
+    analyze,
+    atomic_json,
+    camera_directories,
+)
 from .initial_pose import InitialPoseGate
 from .telemetry import JOINT_NAMES, MAX_OPEN_M, Cycle
 
@@ -146,6 +153,19 @@ class Collector:
     def _camera_message(self, role: str, reason: str) -> str:
         return f"{role} camera: {reason}" if len(self.cameras) > 1 else reason
 
+    def alignment_preview(self) -> dict | None:
+        """Provide live alignment outside an episode using only fresh telemetry."""
+        with self._data:
+            cycle = self._last_robot
+            if self._active is not None or self.simulated or cycle is None:
+                return None
+            now = time.monotonic_ns()
+            if not 0 <= now - cycle.command_ns <= self.stale_ns:
+                return None
+            if now - cycle.observed_ns > self.stale_ns:
+                return None
+            return self._initial_pose.alignment_preview(cycle)
+
     def status(self) -> dict:
         camera_statuses = {role: manager.status() for role, manager in self.cameras.items()}
         cameras = {}
@@ -270,7 +290,7 @@ class Collector:
             }
             if dual:
                 manifest["cameras"] = list(self.cameras)
-                manifest["dual_alignment"] = DUAL_ALIGNMENT
+                manifest["dual_alignment"] = DUAL_ALIGNMENT_TRIM_HEAD
             directories = camera_directories(manifest)
             paths = {
                 role: str(path / directories[role if dual else "front"]) for role in self.cameras

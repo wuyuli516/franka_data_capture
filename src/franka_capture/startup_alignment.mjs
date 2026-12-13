@@ -75,6 +75,15 @@ export function comparisonTrend(previous, current, gripper = false) {
   return gain > 0 ? "更接近" : "更远";
 }
 
+export function alignmentDifferences(data) {
+  if (!data?.leader_online) return [];
+  const joints = data.target_joints_deg.map((target, i) => {
+    const follower = data.return_phase === "awaiting_leader" ? data.follower_joints_deg?.[i] : null;
+    return Math.abs(follower) > Math.abs(target) ? follower : target;
+  });
+  return [...joints, data.target_gripper_pp];
+}
+
 export function orbitView([azimuth, elevation], dx, dy) {
   const radiansPerPixel = 0.009;
   return [
@@ -186,6 +195,7 @@ function draw(canvas, view, zoom, measured, target, selected, direction, demo) {
 export function createAlignmentPanel(root) {
   const element = id => root.querySelector("#alignment-" + id);
   const view = element("view"), guide = element("guide"), message = element("guidance");
+  const title = element("title");
   const zoomIn = element("zoom-in"), zoomOut = element("zoom-out"), zoomLabel = element("zoom");
   const leader = element("leader"), follower = element("follower"), table = element("joints");
   let selected = null, feedback = null, trends = [], differences = [], animation = null;
@@ -215,6 +225,8 @@ export function createAlignmentPanel(root) {
     if (root.hidden || !root.open) return;
     const data = feedback;
     const valid = data?.leader_online;
+    const phase = data?.return_phase;
+    const automaticReturn = phase === "pending" || phase === "returning";
     const [active, move] = valid ? latestGuide() : [-1, {direction: 0}];
     const target = data ? armPose(data.target_angles_deg, data.target_opening) : null;
     const leaderPose = valid ? armPose(data.leader_angles_deg, data.leader_opening) : null;
@@ -240,9 +252,17 @@ export function createAlignmentPanel(root) {
     zoomOut.disabled = zoom <= MIN_ZOOM;
     zoomIn.disabled = zoom >= MAX_ZOOM;
     guide.disabled = !valid || !move.direction;
-    message.textContent = !valid ? "等待小主臂反馈" : animation
-      ? "橙色虚线正在演示 " + jointName(animation.joint) + " 的方向"
-      : jointName(active) + " · " + move.label + (move.level === "over" ? " · 超出启动范围" : "");
+    if (title) title.textContent = phase ? "实时对齐动画 · 示范起始位" : "实时对齐动画 · 启动前";
+    const instruction = valid ? jointName(active) + " · " + move.label +
+      (move.level === "over" ? " · 超出对齐范围" : "") : "等待小主臂反馈";
+    if (automaticReturn) {
+      message.textContent = "大臂正在回起始位，到位后再对齐小主臂";
+    } else if (animation) {
+      message.textContent = "橙色虚线正在演示 " + jointName(animation.joint) + " 的方向";
+    } else {
+      message.textContent = phase === "awaiting_leader" ? "大臂已回位 · " + instruction
+        : phase === "failed" ? "请遥操回起始位 · " + instruction : instruction;
+    }
     rows.forEach(({row, button, cells}, i) => {
       const grip = i === CLAW, unit = grip ? "%" : "°";
       const targetValue = grip ? 100 * data?.target_opening : data?.target_angles_deg[i];
@@ -253,9 +273,12 @@ export function createAlignmentPanel(root) {
       button.setAttribute("aria-pressed", String(i === active));
       cells[0].textContent = (valid ? value.toFixed(1) + unit : "—") + " / " +
         (data ? targetValue.toFixed(1) + unit : "—");
-      cells[1].textContent = valid
-        ? signed(differences[i]) + (grip ? " pp" : "°") + (hint.level === "over" ? " 超限" : "")
-        : "—";
+      const axisError = valid ? grip ? data.target_gripper_pp : data.target_joints_deg[i] : null;
+      const followerError = phase === "awaiting_leader" && !grip
+        ? data.follower_joints_deg?.[i] : null;
+      cells[1].textContent = valid ? signed(axisError) + (grip ? " pp" : "°") +
+        (Number.isFinite(followerError) ? " / 大臂 " + signed(followerError) + "°" : "") +
+        (hint.level === "over" ? " 超限" : "") : "—";
       cells[2].textContent = hint?.label || "—";
       cells[3].textContent = trends[i]?.until > now ? trends[i].label : "—";
     });
@@ -338,9 +361,15 @@ export function createAlignmentPanel(root) {
   };
 
   return data => {
+    if (root.hidden && data?.return_phase) root.open = true;
     root.hidden = !data;
+    if (data?.return_phase !== feedback?.return_phase) {
+      differences = [];
+      trends = [];
+      animation = null;
+    }
     feedback = data;
-    const next = data?.leader_online ? [...data.target_joints_deg, data.target_gripper_pp] : [];
+    const next = alignmentDifferences(data);
     const now = performance.now();
     trends = next.map((v, i) => {
       const label = comparisonTrend(differences[i], v, i === CLAW);
@@ -363,7 +392,7 @@ if (typeof document !== "undefined") {
             cache: "no-store", signal: AbortSignal.timeout(900),
           });
           const follow = response.ok ? await response.json() : null;
-          update(follow?.startup_feedback ?? null);
+          update(follow?.startup_feedback ?? follow?.episode_alignment ?? null);
         } catch {
           update(null);
         }
