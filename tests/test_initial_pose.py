@@ -27,16 +27,20 @@ def test_start_pose_gate_uses_continuous_measured_joint_and_gripper_feedback(tmp
     assert InitialPose.load(path) == InitialPose((0.0,) * 7, initial.state[-1])
     gate.ingest(initial, False)
     assert not gate.status(initial, True)["ready"]
-    moved = feedback(now + HOLD_NS, joints=0.1, seq=1)
+    moved = feedback(now + HOLD_NS, joints=math.radians(10.1), seq=1)
     gate.ingest(moved, True)
     assert not gate.status(moved, True)["ready"]
-    back = feedback(now + HOLD_NS + TICK_NS, seq=2)
+    back = feedback(
+        now + HOLD_NS + TICK_NS, joints=math.radians(9), opening=0.8 - 0.034 / 0.09, seq=2
+    )
     gate.ingest(back, True)
-    after = feedback(back.observed_ns + HOLD_NS, seq=8)
+    after = replace(
+        back, seq=8, observed_ns=back.observed_ns + HOLD_NS, command_ns=back.command_ns + HOLD_NS
+    )
     gate.ingest(after, True)
     assert gate.status(after, True)["ready"]
     assert not gate.status(after, False)["ready"]
-    gripper_changed = feedback(after.observed_ns + TICK_NS, opening=0.3, seq=9)
+    gripper_changed = feedback(after.observed_ns + TICK_NS, opening=0.8 - 0.036 / 0.09, seq=9)
     gate.ingest(gripper_changed, True)
     assert not gate.status(gripper_changed, True)["ready"]
 
@@ -165,3 +169,51 @@ def test_leader_alignment_reports_the_differences_that_gate_recording(tmp_path):
     assert preview["return_phase"] == "failed" and preview["leader_online"]
     assert preview["leader_angles_deg"] == [0.0] * 7
     assert preview["target_opening"] == pytest.approx(0.8)
+
+
+def test_handoff_uses_recording_limits_but_ramps_larger_moves(tmp_path):
+    pose = tmp_path / "pose.json"
+    mailbox = tmp_path / "request.json"
+    gate = InitialPoseGate(pose, mailbox)
+    now = time.monotonic_ns()
+    cycle = feedback(now)
+    gate.save(cycle)
+    old_values = {"handoff_joint_tolerance_deg": 5, "handoff_gripper_tolerance_pp": 12}
+    (tmp_path / "handoff-tolerances.json").write_text(json.dumps(old_values))
+    gate = InitialPoseGate(pose, mailbox)
+    values = {"handoff_joint_tolerance_deg": 10, "handoff_gripper_tolerance_pp": 100 * 0.035 / 0.09}
+    assert gate.set_handoff(values) == values
+    with pytest.raises(ValueError, match="same tolerances"):
+        gate.set_handoff(old_values)
+    gate.episode_finished(True, cycle, now)
+    assert json.loads(mailbox.read_text())["handoff"] == values
+
+    track = EpisodeReturn(mailbox, EPOCH)
+    command = [0.0] * 7 + [0.5]
+    measured = command[:7] + [0.5]
+    leader = [math.radians(8)] * 7 + [0.85]
+    for _ in range(4):
+        command = track.choose(leader, measured, command, now_ns=now)
+        now += TICK_NS
+    assert track.phase == "awaiting_leader"
+    for too_far in (leader[:7] + [0.9], [math.radians(11)] * 7 + leader[7:]):
+        for _ in range(4):
+            command = track.choose(too_far, measured, command, now_ns=now)
+            assert command == [0.0] * 7 + [0.5]
+            now += TICK_NS
+    assert track.status[3]["tolerance"] == pytest.approx(math.radians(10))
+    assert track.status[3]["gripper_tolerance"] == pytest.approx(0.035 / 0.09)
+
+    for _ in range(20):
+        next_command = track.choose(leader, measured, command, now_ns=now)
+        assert max(abs(b - a) for a, b in zip(command[:7], next_command[:7], strict=True)) <= (
+            0.012500001
+        )
+        assert abs(next_command[7] - command[7]) <= 0.050000001
+        command = next_command
+        measured = command[:7] + [1 - command[7]]
+        now += TICK_NS
+        if track.phase == "idle":
+            break
+    assert track.phase == "idle"
+    assert command == pytest.approx(leader)

@@ -31,6 +31,7 @@ from .follow_control import (
     open_control_socket,
 )
 from .initial_pose import InitialPose
+from .operator_http import UnixHTTPConnection
 from .startup_feedback import StartupFeedback, StateReader
 from .telemetry import socket_default
 
@@ -109,6 +110,11 @@ class Config:
     polymetis_prefix: Path | None = None
     startup_pose_path: Path | None = None
     startup_feedback_enabled: bool = False
+    api_socket: Path | None = None
+
+    @property
+    def capture_endpoint(self) -> Path | int:
+        return self.api_socket or self.port
 
 
 def select_leader(source: str, devices: Path) -> Path:
@@ -199,6 +205,7 @@ def config() -> Config:
         raise SessionError("FRANKA_CAPTURE_STARTUP_FEEDBACK must be 0 or 1")
     if feedback_mode == "1" and not os.access(repo / STARTUP_READER, os.X_OK):
         raise SessionError("read-only startup client is missing; run build-startup-feedback.sh")
+    api_socket = os.environ.get("FRANKA_CAPTURE_API_SOCKET")
     cfg = Config(
         repo,
         teleop,
@@ -210,6 +217,7 @@ def config() -> Config:
         prefix,
         startup_pose_path,
         feedback_mode == "1",
+        Path(api_socket).absolute() if api_socket else None,
     )
     configured_startup_pose(cfg)
     return cfg
@@ -230,10 +238,10 @@ def configured_startup_pose(cfg: Config) -> tuple[float, ...]:
     return pose.joints_rad
 
 
-def check_ports(port: int, *, include_capture: bool = True) -> None:
+def check_ports(port: Path | int, *, include_capture: bool = True) -> None:
     busy = []
     ports = (ROBOT_PORT, GRIPPER_PORT, 50053, 50054, NODE_PORT, 6002)
-    for number in (*ports, port) if include_capture else ports:
+    for number in (*ports, port) if include_capture and isinstance(port, int) else ports:
         with socket.socket() as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -480,8 +488,12 @@ def tcp_ready(port: int) -> bool:
         return False
 
 
-def status(port: int) -> dict:
-    conn = http.client.HTTPConnection(LOOPBACK, port, timeout=0.5)
+def status(endpoint: Path | int) -> dict:
+    conn = (
+        UnixHTTPConnection(endpoint, timeout=0.5)
+        if isinstance(endpoint, Path)
+        else http.client.HTTPConnection(LOOPBACK, endpoint, timeout=0.5)
+    )
     try:
         conn.request("GET", "/api/status")
         response = conn.getresponse()
@@ -577,7 +589,7 @@ def authenticate(logs: Path, attempt: FollowAttempt) -> None:
     attempt.check()
 
 
-def fresh_telemetry(port: int, since: float) -> bool:
+def fresh_telemetry(port: Path | int, since: float) -> bool:
     state = status(port)
     age = state.get("robot_age_ms")
     return (
@@ -612,7 +624,7 @@ def run_follow(
             "startup alignment and fresh robot telemetry",
             35,
             cfg.teleop,
-            lambda: fresh_telemetry(cfg.port, follow_spawn_time),
+            lambda: fresh_telemetry(cfg.capture_endpoint, follow_spawn_time),
         ),
     )
     try:
@@ -753,7 +765,7 @@ def run(cfg: Config, logs: Path) -> None:
                 recorder,
                 "camera preview",
                 40,
-                lambda: status(cfg.port).get("camera_fresh"),
+                lambda: status(cfg.capture_endpoint).get("camera_fresh"),
                 role="recorder",
                 logs=logs,
             )
@@ -791,7 +803,7 @@ def main() -> int:
     try:
         cfg = config()
         show(cfg)
-        check_ports(cfg.port)
+        check_ports(cfg.capture_endpoint)
         if args.check:
             print("Configuration and port checks passed. No hardware opened or services started.")
             return 0
@@ -805,7 +817,7 @@ def main() -> int:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise SessionError("another one-command session is starting") from exc
-            check_ports(cfg.port)
+            check_ports(cfg.capture_endpoint)
             logs = Path(tempfile.mkdtemp(prefix="session-", dir=log_root))
             # Disconnect and job control must unwind the separately grouped children too.
             handlers = {

@@ -37,18 +37,20 @@ class LeaderAlignment:
     follower_rad: tuple[float, ...]
     opening: float
     tolerance: float
+    gripper_tolerance: float | None = None
+
+    @property
+    def gripper_limit(self) -> float:
+        return self.tolerance if self.gripper_tolerance is None else self.gripper_tolerance
 
     @classmethod
     def from_wire(cls, value: object) -> LeaderAlignment:
-        if not isinstance(value, dict) or set(value) != {
-            "target_rad",
-            "follower_rad",
-            "opening",
-            "tolerance",
-        }:
+        fields = {"target_rad", "follower_rad", "opening", "tolerance"}
+        if not isinstance(value, dict) or set(value) - {"gripper_tolerance"} != fields:
             raise ValueError("invalid leader alignment feedback")
         target, follower = value["target_rad"], value["follower_rad"]
         opening, tolerance = value["opening"], value["tolerance"]
+        gripper = value.get("gripper_tolerance", tolerance)
         if (
             not isinstance(target, list)
             or not isinstance(follower, list)
@@ -56,13 +58,16 @@ class LeaderAlignment:
             or len(follower) != 7
             or not all(
                 type(x) in (int, float) and math.isfinite(x)
-                for x in [*target, *follower, opening, tolerance]
+                for x in [*target, *follower, opening, tolerance, gripper]
             )
             or not 0 < tolerance <= 1
+            or not 0 < gripper <= 1
             or not -1 <= opening <= 1
         ):
             raise ValueError("invalid leader alignment feedback")
-        return cls(tuple(target), tuple(follower), opening, tolerance)
+        return cls(
+            tuple(target), tuple(follower), opening, tolerance, value.get("gripper_tolerance")
+        )
 
     def display(self) -> dict:
         return {
@@ -75,9 +80,9 @@ class LeaderAlignment:
                 for target, follower in zip(self.target_rad, self.follower_rad, strict=True)
             ],
             "gripper_error_pp": self.opening * 100,
-            "gripper_aligned": abs(self.opening) <= self.tolerance,
+            "gripper_aligned": abs(self.opening) <= self.gripper_limit,
             "joint_tolerance_deg": math.degrees(self.tolerance),
-            "gripper_tolerance_pp": self.tolerance * 100,
+            "gripper_tolerance_pp": self.gripper_limit * 100,
         }
 
 

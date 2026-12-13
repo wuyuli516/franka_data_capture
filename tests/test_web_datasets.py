@@ -1,6 +1,7 @@
 import json
 from http.client import HTTPResponse
 from io import BytesIO
+from threading import Lock
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -90,7 +91,9 @@ def zip_path(tmp_path):
 @pytest.fixture
 def http(zip_path):
     datasets = DatasetStub(zip_path)
-    return SimpleNamespace(datasets=datasets, collector=datasets)
+    return SimpleNamespace(
+        datasets=datasets, collector=datasets, serve_page=True, action_lock=Lock()
+    )
 
 
 class MemoryConnection:

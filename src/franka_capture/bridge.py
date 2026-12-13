@@ -34,6 +34,9 @@ _ALIGN_JOINT_STEP = 0.25 * _ALIGN_PERIOD
 _ALIGN_DURATION = 8.0
 _ALIGN_START_LIMIT = 0.8
 _ALIGN_SETTLED = 0.05
+_HANDOFF_GRIPPER_STEP = 0.05
+_HANDOFF_JOINT_MAX_DEG = 10
+_HANDOFF_GRIPPER_MAX_PP = 100 * 0.035 / 0.09
 _ALIGN_CLOSURE_LIMIT = 0.5
 _ALIGN_SETTLED_SAMPLES = 3
 
@@ -144,6 +147,10 @@ class EpisodeReturn:
         self._target = None
         self._command = None
         self._leader_alignment = None
+        self._handoff_joint = _ALIGN_SETTLED
+        self._handoff_gripper = _HANDOFF_GRIPPER_STEP
+        self._held_gripper = None
+        self._joining = False
 
     @property
     def status(self):
@@ -173,9 +180,19 @@ class EpisodeReturn:
                 type(q) in (int, float) and math.isfinite(q) for q in target
             ):
                 return None
+            handoff = data.get("handoff", {})
+            joint = handoff.get("handoff_joint_tolerance_deg", math.degrees(_ALIGN_SETTLED))
+            gripper = handoff.get("handoff_gripper_tolerance_pp", _HANDOFF_GRIPPER_STEP * 100)
+            if (
+                type(joint) not in (int, float)
+                or type(gripper) not in (int, float)
+                or not 0 < joint <= _HANDOFF_JOINT_MAX_DEG
+                or not 0 < gripper <= _HANDOFF_GRIPPER_MAX_PP
+            ):
+                return None
         except (OSError, ValueError, KeyError, TypeError, OverflowError, AttributeError):
             return None
-        return data["id"], target
+        return data["id"], target, math.radians(joint), gripper / 100
 
     def choose(self, leader, feedback, previous_action, *, now_ns):
         """Supply the return setpoint or pass through the leader when teleop is active."""
@@ -184,7 +201,8 @@ class EpisodeReturn:
             return leader
         observed = fr3_feedback_in_action_coordinates(feedback)
         if request is not None:
-            self.request_id, self._target = request
+            self.request_id, self._target, self._handoff_joint, self._handoff_gripper = request
+            self._joining = False
             self.detail = ""
             self._leader_alignment = None
             gaps = [abs(self._target[i] - observed[i]) for i in range(7)]
@@ -196,7 +214,8 @@ class EpisodeReturn:
                 )
                 return leader
             self.phase = "returning"
-            self._command = observed[:7] + [float(previous_action[7])]
+            self._held_gripper = float(previous_action[7])
+            self._command = observed[:7] + [self._held_gripper]
             self._deadline_ns = now_ns + int(_ALIGN_DURATION * 1e9)
             self._next_step_ns = now_ns
             self._settled = 0
@@ -217,23 +236,62 @@ class EpisodeReturn:
                 self._settled = 0
             self._next_step_ns = now_ns + int(_ALIGN_PERIOD * 1e9)
         elif self.phase == "awaiting_leader":
-            to_target = [float(leader[i] - self._command[i]) for i in range(7)]
-            to_follower = [float(leader[i] - observed[i]) for i in range(7)]
-            # The controller uses closure; present the difference in opening to the operator.
-            opening = float(self._command[7] - leader[7])
-            self._leader_alignment = {
-                "target_rad": to_target,
-                "follower_rad": to_follower,
-                "opening": opening,
-                "tolerance": _ALIGN_SETTLED,
-            }
-            arm_gap = max(map(abs, to_target + to_follower))
-            close = arm_gap <= _ALIGN_SETTLED and abs(opening) <= _ALIGN_SETTLED
-            self._settled = self._settled + 1 if close else 0
-            if self._settled >= _ALIGN_SETTLED_SAMPLES:
-                self.phase = "idle"
+            self._join_leader(leader, observed, now_ns)
+            if self.phase == "idle":
                 return leader
         return list(self._command)
+
+    def _join_leader(self, leader, observed, now_ns):
+        to_command = [float(leader[i] - self._command[i]) for i in range(7)]
+        to_follower = [float(leader[i] - observed[i]) for i in range(7)]
+        opening = float(self._command[7] - leader[7])
+        self._leader_alignment = {
+            "target_rad": to_command,
+            "follower_rad": to_follower,
+            "opening": opening,
+            "tolerance": self._handoff_joint,
+            "gripper_tolerance": self._handoff_gripper,
+        }
+        gap = max(abs(leader[i] - self._target[i]) for i in range(7))
+        close = (
+            max(gap, max(map(abs, to_follower))) <= self._handoff_joint
+            and abs(self._held_gripper - leader[7]) <= self._handoff_gripper
+        )
+        if not close:
+            self._settled = 0
+            return
+        self._settled += 1
+        if self._settled < _ALIGN_SETTLED_SAMPLES:
+            return
+
+        # Keep the original budget for a direct handoff. Larger admitted gaps are
+        # closed using the same joint slew as automatic return.
+        direct = (
+            max(map(abs, to_command + to_follower)) <= _ALIGN_SETTLED
+            and abs(opening) <= _HANDOFF_GRIPPER_STEP
+        )
+        if not self._joining and direct:
+            self.phase = "idle"
+            return
+        self._joining = True
+        if now_ns < self._next_step_ns:
+            return
+        self._next_step_ns = now_ns + int(_ALIGN_PERIOD * 1e9)
+        self._command[:7] = [
+            _paced_joint_target(self._command[i], leader[i], observed[i], i + 1) for i in range(7)
+        ]
+        delta = min(_HANDOFF_GRIPPER_STEP, max(-_HANDOFF_GRIPPER_STEP, -opening))
+        self._command[7] += delta
+        self._leader_alignment["target_rad"] = [
+            float(leader[i] - self._command[i]) for i in range(7)
+        ]
+        self._leader_alignment["opening"] = float(self._command[7] - leader[7])
+        if (
+            max(map(abs, to_follower)) <= _ALIGN_SETTLED
+            and max(map(abs, self._leader_alignment["target_rad"])) <= 1e-9
+            and abs(self._leader_alignment["opening"]) <= 1e-9
+        ):
+            self.phase = "idle"
 
 
 class Sender:

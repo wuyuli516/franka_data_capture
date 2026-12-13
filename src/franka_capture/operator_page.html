@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="zh-CN" data-desk-check="off">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Franka 数采</title>
+<style>
+body { font:16px system-ui,sans-serif; margin:auto; padding:1.5rem 1rem;
+       max-width:62rem; color:#182026; background:#f5f7f8 }
+h1 { margin:0 0 .75rem }
+h2 { margin:0 0 .5rem; font-size:1.2rem }
+p { line-height:1.5 }
+section { padding:1rem; border:1px solid #dce2e5; border-radius:.6rem;
+          margin:0 0 1rem; background:white }
+.desk-readiness { margin:0 0 1rem; padding:.85rem 1rem; border:1px solid #d0a64f;
+                  border-left:.35rem solid #a76b00; border-radius:.55rem;
+                  background:#fff6df; color:#5e3a09 }
+.desk-readiness[data-state="blocked"] { border-color:#b9362d; background:#fff0ee; color:#84251e }
+.desk-readiness[data-state="ready"] { border-color:#278360; background:#edf8f2; color:#185c44 }
+.desk-readiness p { margin:0 }
+#desk-summary { font-size:1.12rem; font-weight:700 }
+#desk-detail { margin-top:.3rem; font-size:.9rem }
+.panes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));
+         gap:1rem }
+figure { margin:0; min-width:0; border:1px solid #e4eaee; border-radius:.55rem;
+         padding:.65rem }
+figure[hidden], img[hidden] { display:none }
+.panel-title { display:flex; align-items:center; justify-content:space-between; gap:.4rem;
+               margin-bottom:.4rem; font-weight:600 }
+.panel-title select { font:inherit; font-size:.88rem; max-width:55%; padding:.2rem }
+.panel-images { display:grid; grid-template-columns:minmax(0,1fr) }
+.panel-images.split { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.2rem }
+img { display:block; width:100%; aspect-ratio:4/3; background:#f0f2f4; object-fit:contain }
+.panel-stats, #telemetry-stats, #follow-detail { font-size:.86rem; color:#4e5d69;
+                                             min-height:1.3em; overflow-wrap:anywhere }
+.follow-controls { border-bottom:1px solid #e4eaee; padding-bottom:.6rem; margin-bottom:.8rem }
+.follow-controls label { display:block }
+.startup-motion { margin:.5rem 0 }
+.startup-motion summary { cursor:pointer }
+.startup-motion p { margin:.35rem 0 }
+.alignment-preview { border:1px solid #c9d9e1; border-radius:.55rem; overflow:hidden;
+                     background:#fafcfd; margin:.85rem 0 }
+.alignment-preview summary { padding:.75rem .8rem; font-weight:650; cursor:pointer }
+.alignment-content { padding:0 .8rem .8rem }
+.alignment-content p { font-size:.87rem; margin:.45rem 0 }
+.alignment-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:0 .4rem }
+.alignment-toolbar select { font:inherit; padding:.3rem; margin:.2rem 0 }
+.alignment-toolbar label { display:inline-flex; align-items:center; gap:.4rem }
+.alignment-zoom { display:inline-flex; gap:.25rem; align-items:center }
+.alignment-zoom output { min-width:3.2rem; text-align:center; font-variant-numeric:tabular-nums }
+.alignment-diagrams { display:grid; gap:.65rem; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.alignment-diagrams figure { background:#fff }
+.alignment-diagrams figcaption { font-size:.9rem; font-weight:650 }
+.alignment-diagrams canvas { width:100%; height:auto; display:block }
+.alignment-diagrams canvas { touch-action:none; cursor:grab }
+.alignment-diagrams canvas.dragging { cursor:grabbing }
+.alignment-diagrams canvas:focus-visible { outline:2px solid #15758f; outline-offset:2px }
+.alignment-scroll { overflow:auto }
+.alignment-grid { border-collapse:collapse; width:100%; font-size:.87rem;
+                  font-variant-numeric:tabular-nums; text-align:left; white-space:nowrap }
+.alignment-grid th, .alignment-grid td { border-bottom:1px solid #e2e9ed; padding:.24rem .45rem }
+.alignment-grid button { color:#135670; border:0; border-radius:.3rem; background:#e7f4f8;
+                         padding:.25rem .45rem; margin:0 }
+.alignment-grid button[aria-pressed=true] { background:#11566e; color:white }
+.alignment-grid tr[data-level=over] td:nth-child(n+3) { color:#a64211; font-weight:650 }
+.alignment-grid tr[data-level=close] td:nth-child(n+3) { color:#1a634b }
+#alignment-guidance { min-height:1.4em; font-weight:650; color:#17465b }
+@media (max-width:650px) { .alignment-diagrams { grid-template-columns:1fr } }
+#follow-stop { color:#a42230 }
+#finish-batch:not(:disabled) { background:#164d72; color:white; border-color:#164d72 }
+button, input { font:inherit; padding:.55rem .8rem; margin:.25rem .25rem .25rem 0 }
+#task { box-sizing:border-box; max-width:100%; width:22rem; border:1px solid #687783;
+        border-radius:.25rem }
+#task[aria-invalid="true"] { border-color:#b42318; box-shadow:0 0 0 1px #b42318 }
+#task-error { display:block; margin:.15rem 0 0; color:#a1261c; font-size:.9rem }
+#task-error[hidden] { display:none }
+button:not(:disabled), label:has(input:not(:disabled)) { cursor:pointer }
+#message, #dataset-status, li { overflow-wrap:anywhere }
+#message, #dataset-status { min-height:1.5em }
+#episode-list, #dataset-list { padding:0; list-style:none }
+#episode-list ul { padding:0; list-style:none }
+#episode-list > li, #dataset-list > li { border-top:1px solid #e5eaed; padding:.6rem 0 }
+#episode-list label { display:flex; align-items:start; gap:.4rem; padding:.35rem 0 }
+#episode-list label:has(:disabled) { color:#5c6770 }
+#episode-list input { flex:none }
+.episode-id { display:block; font-size:.85em; color:#4e5d69 }
+.archive { display:flex; flex-wrap:wrap; gap:.4rem 1rem; align-items:baseline }
+.archive a { white-space:nowrap }
+</style>
+<main>
+<h1>Franka 数采</h1>
+<div id="desk-readiness" class="desk-readiness" role="status" aria-atomic="true" hidden>
+<p id="desk-summary">正在核对 FCI 和关节锁…</p>
+<p id="desk-detail" hidden></p>
+</div>
+<section aria-label="预览和录制">
+<div class="follow-controls" aria-label="跟随控制">
+<p id="follow-status" role="status">正在读取跟随状态…</p>
+<details id="alignment-preview" class="alignment-preview" data-live-alignment open hidden>
+<summary id="alignment-title">实时对齐动画</summary>
+<div class="alignment-content">
+<p>两臂分别以各自的底座为参考。小主臂用简化骨架显示关节方向。</p>
+<div class="alignment-toolbar">
+<label>视角 <select id="alignment-view">
+<option value="oblique">斜视</option><option value="front">正视</option>
+<option value="side">侧视</option><option value="top">俯视</option>
+<option value="custom" disabled>自定义</option>
+</select></label>
+<span class="alignment-zoom" role="group" aria-label="缩放">
+<button id="alignment-zoom-out" type="button" aria-label="缩小">−</button>
+<output id="alignment-zoom" aria-label="缩放比例">100%</output>
+<button id="alignment-zoom-in" type="button" aria-label="放大">＋</button>
+</span>
+<button id="alignment-view-reset" type="button">重置视图</button>
+<button id="alignment-guide" type="button" disabled>演示这个关节怎么转</button>
+</div>
+<p id="alignment-guidance"></p>
+<div class="alignment-diagrams">
+<figure><figcaption>小主臂 · 实时姿态</figcaption>
+<canvas id="alignment-leader" width="420" height="265" tabindex="0"
+aria-label="小主臂骨架，可拖动或用方向键旋转">小主臂骨架</canvas></figure>
+<figure><figcaption>大臂 · 实时姿态</figcaption>
+<canvas id="alignment-follower" width="420" height="265" tabindex="0"
+aria-label="大臂骨架，可拖动或用方向键旋转">大臂骨架</canvas></figure>
+</div>
+<p>拖动旋转，滚轮或「＋／−」缩放，两幅图同步。虚线是对齐目标，点击关节可看旋转方向。</p>
+<div class="alignment-scroll">
+<table class="alignment-grid">
+<thead><tr><th scope="col">关节</th><th scope="col">小主臂 / 目标</th>
+<th scope="col">对齐偏差</th><th scope="col">往哪调</th><th scope="col">调整趋势</th></tr></thead>
+<tbody id="alignment-joints"></tbody>
+</table>
+</div>
+</div>
+</details>
+<details id="startup-motion" class="startup-motion" hidden>
+<summary>查看启动动作</summary>
+<p id="motion-target"></p>
+</details>
+<label><input id="motion-confirmed" type="checkbox" autocomplete="off">
+我在机械臂旁，已确认工作区清空、急停可用，并核对回零和夹爪动作</label>
+<button id="follow-start" disabled>启动跟随</button>
+<button id="follow-stop" disabled>停止跟随</button>
+<p id="follow-detail" role="status"></p>
+</div>
+<p id="status" role="status">正在读取设备状态…</p>
+<p id="telemetry-stats" role="status"></p>
+<div class="panes">
+<figure data-panel="left"><figcaption class="panel-title"><span>左相机</span>
+<select aria-label="左相机预览模式"><option value="color">RGB</option>
+<option value="depth">深度</option><option value="rgbd">RGBD</option></select></figcaption>
+<div class="panel-images"><img alt="左相机 RGB"><img alt="左相机深度" hidden></div>
+<p class="panel-stats" role="status">等待相机</p></figure>
+<figure data-panel="right"><figcaption class="panel-title"><span>右相机</span>
+<select aria-label="右相机预览模式"><option value="color">RGB</option>
+<option value="depth">深度</option><option value="rgbd">RGBD</option></select></figcaption>
+<div class="panel-images"><img alt="右相机 RGB"><img alt="右相机深度" hidden></div>
+<p class="panel-stats" role="status">等待相机</p></figure>
+</div>
+<p><label for="task">任务指令（Prompt）</label>
+<input id="task" required maxlength="160" aria-describedby="task-error"
+       placeholder="例如：抓取并放置方块">
+<span id="task-error" hidden>请先填写任务指令。</span></p>
+<p><label for="batch-goal">本批目标条数</label>
+<input id="batch-goal" type="number" min="1" max="200" step="1" value="30"></p>
+<div id="initial-pose" hidden>
+<p id="initial-pose-status" role="status"></p>
+<p id="initial-pose-target" hidden></p>
+<p id="initial-pose-detail"></p>
+<p id="initial-pose-error" role="status" hidden></p>
+<div id="leader-alignment" hidden>
+<p id="leader-joint-diffs" role="status"></p>
+<p id="leader-gripper-diff"></p>
+</div>
+<button id="initial-pose-start" disabled>开始设置 Initial Pose</button>
+<button id="initial-pose-confirm" hidden disabled>确定 Initial Pose</button>
+<button id="initial-pose-cancel" hidden disabled>取消设置</button>
+</div>
+<button id="record" disabled>开始录制</button>
+<button id="save" disabled>保存</button>
+<button id="discard" disabled>丢弃</button>
+<button id="finish-batch" disabled>提前结束本批</button>
+<p id="batch-status" role="status"></p>
+<progress id="batch-progress" aria-label="录制进度" hidden></progress>
+<p id="batch-encoding" role="status"></p>
+<ul id="batch-errors" hidden></ul>
+<p id="message" role="status"></p>
+</section>
+<section aria-labelledby="episodes-title">
+<h2 id="episodes-title">已保存回合</h2>
+<p>连续采集会自动转换。也可以选择已保存的同任务回合，加入导出队列。</p>
+<p id="episode-empty" hidden>没有可转换的回合。请先录制并保存。</p>
+<ul id="episode-list"></ul>
+<button id="export" disabled>转换所选回合为 LeRobot</button>
+<div id="dataset-paths" hidden>
+<p id="dataset-raw-root"></p>
+<p id="dataset-default-root"></p>
+<p><label for="dataset-output-root">导出保存位置（服务器绝对路径）</label>
+<input id="dataset-output-root" autocomplete="off" placeholder="/path/to/lerobot"></p>
+<button id="dataset-output" disabled>应用导出目录</button>
+</div>
+<p id="dataset-status" role="status">正在读取数据目录…</p>
+</section>
+<section aria-labelledby="datasets-title">
+<h2 id="datasets-title">已转换数据集</h2>
+<p id="dataset-empty" hidden>还没有可下载的数据集。</p>
+<ul id="dataset-list"></ul>
+</section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const poseOperations = {"initial-pose-start":"start", "initial-pose-confirm":"confirm",
+  "initial-pose-cancel":"cancel"};
+const endpoints = ["record", "save", "discard", "export", "finish-batch", "dataset-output",
+  ...Object.keys(poseOperations)];
+const outcomes = {complete:"已保存", discarded:"已丢弃", failed:"录制失败"};
+const selected = new Set(), options = new Map();
+let capture = null, catalog = null, action = "", updating = false, revision = 0;
+let captureError = "", exportError = "", followError = "";
+let follow = null, followAction = false;
+const deskRequired = document.documentElement.dataset.deskCheck === "required";
+let deskReady = false, checkingDesk = false;
+const panels = [...document.querySelectorAll("[data-panel]")].map(panel => ({
+  panel, role:panel.dataset.panel, camera:null, key:"", fetching:false,
+  images:[...panel.querySelectorAll("img")], mode:panel.querySelector("select"),
+  stats:panel.querySelector(".panel-stats"), name:panel.querySelector(".panel-title span")
+}));
+let episodeKey = "", datasetKey = "", errorKey = "", visibleOutputRoot = null;
+
+function text(id, value) {
+  if (el(id).textContent !== value) el(id).textContent = value;
+}
+async function api(path, body) {
+  const settings = {cache:"no-store"};
+  if (body !== undefined) {
+    Object.assign(settings, {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)
+    });
+  }
+  const response = await fetch("/api/" + path, settings);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "请求失败");
+  return result;
+}
+function updateControls() {
+  const recording = capture?.phase === "recording";
+  const idle = capture?.phase === "idle";
+  const exporting = catalog?.job.state === "running" || (catalog?.export_queue ?? 0) > 0;
+  const supportsExportQueue = Number.isInteger(catalog?.export_queue);
+  const legacyExportBusy = exporting && !supportsExportQueue;
+  const batch = catalog?.batch;
+  const task = el("task");
+  const taskMissing = !task.value.trim();
+  el("record").disabled = !!action || !capture?.ready || !catalog ||
+    legacyExportBusy || !!batch?.sealed || taskMissing;
+  const pose = capture?.initial_pose;
+  const poseSetting = !!pose?.editing;
+  const poseBlocked = !!action || !idle || !pose?.available ||
+    ["pending", "returning", "awaiting_leader"].includes(pose?.return_phase);
+  el("initial-pose-start").hidden = poseSetting;
+  el("initial-pose-start").disabled = poseBlocked;
+  el("initial-pose-confirm").hidden = el("initial-pose-cancel").hidden = !poseSetting;
+  el("initial-pose-confirm").disabled = poseBlocked || !capture?.robot_fresh;
+  el("initial-pose-cancel").disabled = poseBlocked;
+  el("save").disabled = el("discard").disabled = !!action || !recording;
+  task.disabled = !!action || !idle || !catalog || legacyExportBusy || !!batch?.episodes?.length;
+  const showTaskError = taskMissing && !task.disabled;
+  task.setAttribute("aria-invalid", String(showTaskError));
+  el("task-error").hidden = !showTaskError;
+  el("batch-goal").disabled = !!action || !idle || !!batch?.progress;
+  text("finish-batch", batch?.progress ? (batch.sealed ? "本批录制已结束" : "提前结束本批") :
+    batch?.sealed && !exporting ? "重试转换" : "提前结束本批");
+  el("finish-batch").disabled = !!action || !idle || (exporting && !batch?.progress) ||
+    !catalog?.available || !batch?.episodes?.length || (!!batch?.progress && batch.sealed);
+  const phase = follow?.phase;
+  el("follow-start").disabled = followAction || !el("motion-confirmed").checked ||
+    (deskRequired && !deskReady) ||
+    follow?.start_enabled !== true || !idle || !["idle", "error"].includes(phase);
+  el("follow-stop").disabled = followAction ||
+    !["starting", "following", "error"].includes(phase);
+  el("dataset-output").disabled = !!action || !idle || exporting || !!batch?.progress ||
+    !catalog?.paths;
+  el("dataset-output-root").disabled = el("dataset-output").disabled;
+  const selectionBlocked = !!action || !catalog?.available ||
+    (!supportsExportQueue && (!idle || exporting || !!batch?.progress));
+  el("export").disabled = selectionBlocked || !selected.size;
+  const first = options.get(selected.values().next().value)?.episode;
+  for (const [id, {input, episode}] of options) {
+    input.checked = selected.has(id);
+    input.disabled = selectionBlocked || !!first && (
+      episode.task !== first.task || episode.simulated !== first.simulated ||
+      (episode.cameras || 1) !== (first.cameras || 1)
+    );
+  }
+}
+function clearImage(img) {
+  const old = img.src;
+  img.removeAttribute("src");
+  if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+}
+function renderFollow() {
+  const labels = {idle:"待启动", starting:"正在启动", following:"跟随中",
+    stopping:"正在停止", error:"跟随异常", unmanaged:"此入口不控制跟随"};
+  text("follow-status", "跟随 · " + (labels[follow?.phase] || "连接中断"));
+  const home = follow?.home_source === "demonstration" ? "前往示范起始位" : "回零";
+  const target = Array.isArray(follow?.home_degrees) ?
+    home + " [" + follow.home_degrees.map(q => q + "°").join(", ") +
+    "] · 打开夹爪至 " + follow.gripper_open_mm + " mm" : "";
+  el("startup-motion").hidden = !target;
+  text("motion-target", target);
+  const noAuth = follow?.authorized === false ? "本次会话没有系统授权，无法启动跟随。" : "";
+  text("follow-detail", followError || (follow ?
+    [noAuth, follow.startup_target_error, follow.detail, follow.log_path].filter(Boolean).join(" · ") : ""));
+}
+function fmtRate(value) {
+  return Number.isFinite(value) ? Number(value).toFixed(1) + " FPS" : "—";
+}
+function size(metadata, config, stream) {
+  const intr = metadata?.[stream + "_intrinsics"];
+  const w = intr?.width ?? config?.width, h = intr?.height ?? config?.height;
+  return w && h ? w + "×" + h : "—";
+}
+function renderPanel(tile, camera, role) {
+  tile.camera = camera;
+  tile.assigned = role;
+  const mode = tile.mode.value;
+  const online = camera?.fresh ?? capture?.camera_fresh;
+  const key = camera && online ? role + "/" + camera.session + "/" + mode : "";
+  if (key !== tile.key) {
+    tile.key = key;
+    for (const img of tile.images) clearImage(img);
+  }
+  tile.images[0].hidden = mode === "depth";
+  tile.images[1].hidden = mode === "color";
+  tile.panel.querySelector(".panel-images").classList.toggle("split", mode === "rgbd");
+  if (!online || !camera) {
+    tile.stats.textContent = camera?.error || "等待相机";
+    return;
+  }
+  const f = camera.observed_fps, m = camera.metadata, c = camera.configuration;
+  tile.stats.textContent = "RGB " + size(m, c, "color") + " · " +
+    fmtRate(f?.color ?? f?.rgb) + "　深度 " + size(m, c, "depth") + " · " +
+    fmtRate(f?.depth) + (Number.isFinite(camera.frame_age_s) ?
+      "　帧龄 " + Math.round(camera.frame_age_s * 1000) + " ms" : "");
+}
+function renderLeaderAlignment(pose) {
+  const waiting = pose.return_phase === "awaiting_leader";
+  el("leader-alignment").hidden = !waiting;
+  if (!waiting) return;
+  const values = pose.leader_alignment;
+  if (!values) {
+    text("leader-joint-diffs", "等待主臂实测反馈");
+    text("leader-gripper-diff", "");
+    return;
+  }
+  const signed = value => (value >= 0 ? "+" : "−") + Math.abs(value).toFixed(1);
+  const joints = values.joints.map((joint, i) => {
+    let value = "J" + (i + 1) + " " + signed(joint.target_deg) + "°";
+    if (Math.abs(joint.follower_deg) > values.joint_tolerance_deg &&
+        Math.abs(joint.target_deg) <= values.joint_tolerance_deg) {
+      value += "（对从臂 " + signed(joint.follower_deg) + "°）";
+    }
+    return value + (joint.aligned ? "" : " 未对齐");
+  });
+  text("leader-joint-diffs", "主臂相对回位目标 · " + joints.join(" · ") +
+    "　｜　关节容差 ±" + values.joint_tolerance_deg.toFixed(1) + "°");
+  text("leader-gripper-diff", "主臂夹爪手柄开度偏差 · " + signed(values.gripper_error_pp) +
+    " 个百分点" + (values.gripper_aligned ? "" : "（未对齐）") +
+    "　｜　容差 ±" + values.gripper_tolerance_pp.toFixed(1) + " 个百分点");
+}
+function renderInitialPose(pose) {
+  el("initial-pose").hidden = !pose?.available;
+  if (!pose?.available) return;
+  renderLeaderAlignment(pose);
+  const target = pose.target;
+  const joints = (values, format) =>
+    values.map((value, i) => "J" + (i + 1) + " " + format(value)).join(" · ");
+  const angle = value => value.toFixed(1) + "°";
+  const opening = value => value.toFixed(1) + " mm";
+  const delta = (value, format) => (value >= 0 ? "+" : "−") + format(Math.abs(value));
+  el("initial-pose-target").hidden = !target;
+  text("initial-pose-target", target ?
+    "目标关节角 · " + joints(target.joints_rad, q => angle(q * 180 / Math.PI)) +
+      "　｜　夹爪目标开口 · " + opening(target.gripper_open_m * 1000) : "");
+  el("initial-pose-error").hidden = !pose.return_error;
+  text("initial-pose-error", pose.return_error || "");
+
+  if (pose.editing) {
+    text("initial-pose-status", "正在设置示范起始位 · 调整并摆稳后，点击「确定 Initial Pose」");
+    const current = pose.current;
+    text("initial-pose-detail", current ?
+      "当前实测关节角 · " + joints(current.joints_deg, angle) +
+        "　｜　夹爪实测开口 · " + opening(current.gripper_mm) : "等待实测关节和夹爪反馈");
+    return;
+  }
+  const phases = {
+    pending: "正在请求回起始位",
+    returning: "正在自动回起始位",
+    awaiting_leader: "从臂已回位，等待主臂和夹爪命令对齐",
+    failed: "自动回位未完成",
+  };
+  text("initial-pose-status", "示范起始位 · " + (phases[pose.return_phase] ||
+    (!target ? "尚未保存" : pose.at_pose ? "已到起始位" : "等待回到起始位")));
+  text("initial-pose-detail", pose.joints_error_deg ?
+    "当前关节偏差（实测 − 目标） · " + joints(pose.joints_error_deg, q => delta(q, angle)) +
+      "　｜　夹爪开口偏差 · " + delta(pose.gripper_error_mm, opening) :
+    target ? "当前偏差 · 等待实测关节和夹爪反馈" : "");
+}
+function renderCapture() {
+  const s = capture;
+  if (!s) {
+    text("status", "连接中断");
+  } else {
+    const phase = {idle:"空闲", recording:"正在录制", finishing:"正在保存或检查"}[s.phase];
+    text("status", (s.simulated ? "模拟 · " : "") + phase +
+      "　遥测 " + (s.robot_fresh ? "在线" : "未就绪") +
+      "　相机 " + (s.camera_fresh ? "在线" : "未就绪") +
+      (s.phase === "recording" ? "　关节周期 " + s.robot_cycles : ""));
+  }
+  text("telemetry-stats", "遥测 · " + (s?.robot_fresh ? "在线" : "未就绪") +
+    " · " + (Number.isFinite(s?.robot_fps) ? s.robot_fps.toFixed(1) + " Hz" : "— Hz") +
+    (Number.isFinite(s?.robot_age_ms) ? " · 更新时延 " + s.robot_age_ms + " ms" : ""));
+  renderFollow();
+  renderInitialPose(s?.initial_pose);
+  const last = s?.last;
+  text("message", captureError || (action === "save" ? "正在检查并保存…" : "") ||
+    s?.error || (last ? outcomes[last.result] + " · " + last.path +
+      (last.error ? " · " + last.error : "") : "") || (!s?.camera_fresh && s?.camera?.error) || "");
+  const cameras = s?.cameras || (s?.camera ? {default:s.camera} : {});
+  const single = !!cameras.default;
+  panels[0].name.textContent = single ? "相机" : "左相机";
+  panels[1].panel.hidden = single;
+  for (const tile of panels) {
+    const role = single && tile.role === "left" ? "default" : tile.role;
+    renderPanel(tile, cameras[role], role);
+  }
+}
+function entryDetails(item) {
+  return item.frames + " 帧 · " + item.fps + " FPS" +
+    (item.cameras === 2 ? " · 双相机" : "") + (item.simulated ? " · 模拟" : "");
+}
+function renderEpisodes(episodes) {
+  el("episode-list").replaceChildren();
+  el("episode-empty").hidden = episodes.length > 0;
+  const groups = new Map();
+  options.clear();
+  for (const episode of episodes) {
+    let group = groups.get(episode.task);
+    if (!group) {
+      const entry = document.createElement("li"), title = document.createElement("strong");
+      group = document.createElement("ul");
+      title.textContent = episode.task;
+      entry.append(title, group);
+      el("episode-list").append(entry);
+      groups.set(episode.task, group);
+    }
+    const row = document.createElement("li"), label = document.createElement("label");
+    const input = document.createElement("input"), detail = document.createElement("span");
+    const id = document.createElement("span");
+    input.type = "checkbox";
+    id.className = "episode-id";
+    id.textContent = episode.id;
+    detail.append(entryDetails(episode), id);
+    options.set(episode.id, {input, episode});
+    input.onchange = () => {
+      if (input.checked) selected.add(episode.id);
+      else selected.delete(episode.id);
+      updateControls();
+    };
+    label.append(input, detail);
+    row.append(label);
+    group.append(row);
+  }
+  for (const id of selected) if (!options.has(id)) selected.delete(id);
+}
+function renderArchives(datasets) {
+  el("dataset-list").replaceChildren();
+  el("dataset-empty").hidden = datasets.length > 0;
+  for (const dataset of datasets) {
+    const row = document.createElement("li"), info = document.createElement("span");
+    const title = document.createElement("strong"), link = document.createElement("a");
+    const id = document.createElement("span");
+    row.className = "archive";
+    title.textContent = dataset.task;
+    id.className = "episode-id";
+    id.textContent = dataset.id;
+    info.append(title, " · " + dataset.episodes.length + " 回合 · " + entryDetails(dataset), id);
+    link.href = "/api/datasets/" + encodeURIComponent(dataset.id) + "/download";
+    link.textContent = "下载 ZIP";
+    link.setAttribute("aria-label", "下载 ZIP · " + dataset.task + " · " + dataset.id);
+    row.append(info, link);
+    el("dataset-list").append(row);
+  }
+}
+function renderOutputPaths(paths) {
+  el("dataset-paths").hidden = !paths;
+  if (!paths) return;
+  text("dataset-raw-root", "原始录制 · " + paths.raw);
+  text("dataset-default-root", "默认导出目录 · " + paths.default);
+  if (visibleOutputRoot !== paths.current) {
+    visibleOutputRoot = paths.current;
+    el("dataset-output-root").value = paths.current;
+  }
+}
+function renderCatalog() {
+  renderOutputPaths(catalog?.paths);
+  let status = "数据目录暂不可用";
+  if (catalog) {
+    const job = catalog.job;
+    if (job.state === "running") status = "正在转换已保存回合…";
+    else if (job.state === "failed") status = "转换失败" + (job.error ? " · " + job.error : "");
+    else if (job.state === "complete") status = "转换完成，可下载 ZIP。";
+    else status = catalog.available ? "" : "当前环境未启用转换功能。";
+    if (catalog.export_queue) {
+      status = [status, "排队 " + catalog.export_queue + " 个导出任务"].filter(Boolean).join(" · ");
+    }
+    const episodes = JSON.stringify(catalog.episodes), datasets = JSON.stringify(catalog.datasets);
+    if (episodes !== episodeKey) {
+      renderEpisodes(catalog.episodes);
+      episodeKey = episodes;
+    }
+    if (datasets !== datasetKey) {
+      renderArchives(catalog.datasets);
+      datasetKey = datasets;
+    }
+  }
+  const batch = catalog?.batch;
+  if (batch?.episodes?.length || batch?.pending) el("task").value = batch.task;
+  const progress = batch?.progress, meter = el("batch-progress");
+  meter.hidden = !progress;
+  if (progress) {
+    el("batch-goal").value = progress.target;
+    meter.max = progress.target;
+    meter.value = progress.saved;
+    const remaining = Math.max(0, progress.target - progress.saved);
+    text("batch-status", "已保存 " + progress.saved + " / " + progress.target + " 条 · " +
+      (batch.sealed ? "本批录制已结束" : "还差 " + remaining + " 条"));
+    text("batch-encoding", "已转换 " + progress.converted + " 条 · " +
+      (progress.running === "final" ? "正在打包 ZIP" :
+        "转换中 " + (progress.running ? 1 : 0) + " 条 · 队列 " + progress.queued + " 条"));
+  } else {
+    text("batch-status", batch?.episodes?.length ?
+      "本批已保存 " + batch.episodes.length + " 条" : "填写任务和目标条数后开始录制。");
+    text("batch-encoding", "");
+  }
+  const errors = progress?.errors || {};
+  const nextErrorKey = JSON.stringify(errors);
+  const list = el("batch-errors");
+  list.hidden = !Object.keys(errors).length;
+  if (nextErrorKey !== errorKey) {
+    errorKey = nextErrorKey;
+    list.replaceChildren();
+    for (const [episode, reason] of Object.entries(errors)) {
+      const item = document.createElement("li"), retry = document.createElement("button");
+      item.textContent = (episode === "final" ? "打包" : episode) + "失败 · " + reason + " ";
+      retry.textContent = "重试";
+      retry.onclick = async () => {
+        retry.disabled = true;
+        try {
+          await api("dataset/retry", {episode});
+          exportError = "";
+          await update();
+        } catch (e) {
+          exportError = e.message;
+          renderCatalog();
+        } finally {
+          retry.disabled = false;
+        }
+      };
+      item.append(retry);
+      list.append(item);
+    }
+  }
+  const submitting = action === "export" || action === "finish-batch";
+  text("dataset-status", exportError || (submitting ? "正在提交转换任务…" : status));
+}
+async function update() {
+  if (updating || action) return;
+  updating = true;
+  const requestRevision = revision;
+  try {
+    const [s, d] = await Promise.allSettled([api("status"), api("datasets")]);
+    if (requestRevision !== revision) return;
+    capture = s.status === "fulfilled" ? s.value : null;
+    if (!followAction) follow = capture?.follow || null;
+    catalog = d.status === "fulfilled" ? d.value : null;
+    renderCapture();
+    renderCatalog();
+    updateControls();
+  } finally { updating = false; }
+}
+async function change(id) {
+  if (action || el(id).disabled) return;
+  if (id === "discard" && !confirm("丢弃当前回合？该回合不会导出。")) return;
+  const prompt = el("task").value.trim();
+  if (id === "record" && !prompt) {
+    updateControls();
+    return;
+  }
+  action = id;
+  revision++;
+  const conversion = id === "export" || id === "finish-batch";
+  const outputSetting = id === "dataset-output";
+  if (conversion || outputSetting) exportError = "";
+  else captureError = "";
+  updateControls();
+  renderCapture();
+  renderCatalog();
+  try {
+    const body = id === "record" ? {task:prompt, target:Number(el("batch-goal").value)} :
+      id === "export" ? {episodes:[...selected]} :
+      poseOperations[id] ? {operation:poseOperations[id]} :
+      outputSetting ? {directory:el("dataset-output-root").value} : {};
+    const route = id === "finish-batch" ? "dataset/finish" :
+      poseOperations[id] ? "initial-pose" : outputSetting ? "dataset/output" : id;
+    const result = await api(route, body);
+    if (id === "export") {
+      if (result.state === "queued") catalog.export_queue = (catalog.export_queue ?? 0) + 1;
+      else catalog.job = result;
+      selected.clear();
+    } else if (conversion && result.state === "running") {
+      catalog.job = result;
+    } else if (outputSetting) {
+      catalog.paths = result;
+      renderOutputPaths(result);
+      el("dataset-output-root").value = result.current;
+    }
+  } catch (e) {
+    if (conversion || outputSetting) exportError = e.message;
+    else captureError = e.message;
+  } finally {
+    action = "";
+    renderCatalog();
+    updateControls();
+    await update();
+  }
+}
+for (const id of endpoints) el(id).onclick = () => change(id);
+el("task").addEventListener("input", updateControls);
+el("motion-confirmed").checked = false;
+el("motion-confirmed").onchange = updateControls;
+function renderDeskReadiness(summary, state, detail = "") {
+  el("desk-readiness").dataset.state = state;
+  text("desk-summary", summary);
+  el("desk-detail").hidden = !detail;
+  text("desk-detail", detail);
+}
+async function updateDeskReadiness() {
+  if (!deskRequired || checkingDesk) return;
+  checkingDesk = true;
+  try {
+    const state = await api("desk-readiness");
+    deskReady = state.ready === true;
+    const fci = {active:"FCI 已开启", inactive:"FCI 未开启", unknown:"FCI 状态无法确认"};
+    const brakes = {locked:"关节已锁定", unlocked:"关节已解锁", unknown:"关节锁状态无法确认"};
+    const locked = state.locked_joints.map(joint => "J" + joint).join("、");
+    const summary = fci[state.fci] + " · " + brakes[state.brakes] +
+      (locked ? "（" + locked + "）" : "");
+    const details = state.issues.filter(issue => issue.startsWith("无法确认") ||
+      issue.startsWith("缺少") || issue.includes("配置无效"));
+    const blocked = state.fci === "inactive" || state.brakes === "locked";
+    renderDeskReadiness(summary, deskReady ? "ready" : blocked ? "blocked" : "unknown",
+      details.join(" · "));
+  } catch {
+    deskReady = false;
+    renderDeskReadiness("FCI 状态无法确认 · 关节锁状态无法确认", "unknown",
+      "无法读取 Desk 状态，启动跟随暂不可用。");
+  } finally {
+    checkingDesk = false;
+    updateControls();
+  }
+}
+if (deskRequired) {
+  el("desk-readiness").hidden = false;
+  updateDeskReadiness();
+  setInterval(updateDeskReadiness, 1000);
+}
+async function changeFollow(start) {
+  const button = el(start ? "follow-start" : "follow-stop");
+  if (followAction || button.disabled) return;
+  const confirmed = el("motion-confirmed").checked;
+  if (start) el("motion-confirmed").checked = false;
+  followAction = true;
+  followError = "";
+  revision++;
+  updateControls();
+  try {
+    follow = await api(start ? "follow/start" : "follow/stop",
+      start ? {motion_confirmed:confirmed} : {});
+  } catch (e) {
+    followError = e.message;
+  } finally {
+    followAction = false;
+    renderFollow();
+    updateControls();
+    await update();
+  }
+}
+el("follow-start").onclick = () => changeFollow(true);
+el("follow-stop").onclick = () => changeFollow(false);
+function replaceImage(img, value) {
+  const old = img.src;
+  img.src = value;
+  if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+}
+for (const tile of panels) {
+  tile.mode.onchange = () => renderPanel(tile, tile.camera, tile.assigned);
+  setInterval(async () => {
+    const key = tile.key, mode = tile.mode.value;
+    if (!key || document.hidden || tile.fetching || tile.panel.hidden) return;
+    tile.fetching = true;
+    try {
+      const path = "/preview/" + tile.assigned + "/" +
+        (mode === "rgbd" ? "rgbd.json" : mode + ".jpg");
+      const response = await fetch(path, {cache:"no-store"});
+      if (!response.ok || key !== tile.key) return;
+      if (mode === "rgbd") {
+        const images = await response.json();
+        if (key !== tile.key) return;
+        replaceImage(tile.images[0], "data:image/jpeg;base64," + images.color);
+        replaceImage(tile.images[1], "data:image/jpeg;base64," + images.depth);
+      } else {
+        const blob = await response.blob();
+        if (key !== tile.key) return;
+        replaceImage(tile.images[mode === "depth" ? 1 : 0], URL.createObjectURL(blob));
+      }
+    } catch {
+      // Device status polling reports disconnects.
+    } finally { tile.fetching = false; }
+  }, 170);
+}
+update();
+setInterval(update, 750);
+</script>
+<script type="module" src="/assets/startup-alignment.mjs"></script>

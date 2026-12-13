@@ -8,7 +8,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
@@ -77,9 +76,8 @@ def test_one_server_records_converts_and_downloads_two_episodes(tmp_path):
         assert {e["id"] for e in get("/api/datasets")["episodes"]} == set(episodes)
         job = post("/api/export", {"episodes": episodes})
         assert job["state"] == "running"
-        with pytest.raises(HTTPError) as blocked:
-            post("/api/record", {"task": "wait for conversion"})
-        assert blocked.value.code == 409
+        assert post("/api/record", {"task": "web pick"})["phase"] == "recording"
+        assert post("/api/discard", {})["result"] == "discarded"
 
         def finalized():
             current = get("/api/datasets")

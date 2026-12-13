@@ -48,6 +48,12 @@ if [[ -e $config || -L $config || -n ${FRANKA_CAPTURE_CONFIG:-} ]]; then
     source "$config"
 fi
 
+if [[ -n ${FRANKA_CAPTURE_API_SOCKET:-} && -n ${FRANKA_CAPTURE_OPERATOR_USER:-} ]]; then
+    # systemd can reapply the runtime directory mode after ExecStartPre.
+    api_directory="$(dirname -- "$FRANKA_CAPTURE_API_SOCKET")"
+    setfacl -m "u:$FRANKA_CAPTURE_OPERATOR_USER:--x,d:u:$FRANKA_CAPTURE_OPERATOR_USER:rw-" -- "$api_directory"
+fi
+
 case "${FRANKA_CAPTURE_DUAL_CAMERA:-0}" in
     0) ;;
     1) dual_camera=true ;;
@@ -72,6 +78,8 @@ add_option FRANKA_CAPTURE_FPS --camera-fps
 add_option FRANKA_CAPTURE_DATA_ROOT --data-root
 add_option FRANKA_CAPTURE_DATASET_ROOT --dataset-root
 add_option FRANKA_CAPTURE_HTTP_PORT --port
+add_option FRANKA_CAPTURE_API_SOCKET --api-socket
+add_option FRANKA_CAPTURE_OPERATOR_USER --operator-user
 add_option FRANKA_CAPTURE_CONTROL_REVISION --control-revision
 add_option FRANKA_CAPTURE_INITIAL_POSE_FILE --initial-pose-file
 add_option FRANKA_CAPTURE_STALE_MS --stale-ms

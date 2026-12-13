@@ -81,23 +81,40 @@ def test_catalog_only_exposes_completed_real_episodes(service):
         service.archive("../" + FIRST)
 
 
-def test_export_and_recording_exclude_each_other(service, monkeypatch):
+def test_manual_exports_are_queued_in_order_without_blocking_recording(service, monkeypatch):
     materialize(service.collector.root, FIRST)
-    service.collector.phase = "recording"
-    with pytest.raises(CaptureError, match="record"):
-        service.start([FIRST])
-    service.collector.phase = "idle"
-    process = SimpleNamespace(returncode=None)
-    process.poll = lambda: process.returncode
-    monkeypatch.setattr("franka_capture.datasets.subprocess.Popen", lambda *a, **k: process)
+    materialize(service.collector.root, SECOND)
+    jobs = []
+
+    def launch(command, **kwargs):
+        process = SimpleNamespace(command=command, returncode=None)
+        process.poll = lambda: process.returncode
+        jobs.append(process)
+        return process
+
+    monkeypatch.setattr(service, "_start_auto_worker", lambda: None)
+    monkeypatch.setattr("franka_capture.datasets.subprocess.Popen", launch)
     job = service.start([FIRST])
-    with pytest.raises(CaptureError, match="conversion"):
-        service.start_recording("pick")
-    with pytest.raises(CaptureError, match="conversion"):
-        service.start([FIRST])
-    process.returncode = 1
-    assert service.catalog()["job"]["state"] == "failed"
-    assert service.start_recording("pick")["phase"] == "recording"
+    assert job["state"] == "running"
+    assert service.start_recording("pick", 2)["phase"] == "recording"
+    second = service.start([SECOND])
+    third = service.start([FIRST, SECOND])
+    assert second["state"] == third["state"] == "queued"
+    assert service.catalog()["export_queue"] == 2
+    service._auto_tick()
+    assert len(jobs) == 1
+
+    jobs[0].returncode = 1
+    service._auto_tick()
+    assert service.catalog()["job"]["id"] == second["id"]
+    assert jobs[1].command[-1] == str(service.collector.root / SECOND)
+    jobs[1].returncode = 1
+    service._auto_tick()
+    assert service.catalog()["job"]["id"] == third["id"]
+    assert service.catalog()["export_queue"] == 0
+    assert jobs[2].command[-2:] == [str(service.collector.root / i) for i in (FIRST, SECOND)]
+    assert service.collector.status()["phase"] == "recording"
+    jobs[2].returncode = 1
     with pytest.raises(FileNotFoundError):
         service.archive(job["id"])
 

@@ -7,6 +7,7 @@ import fcntl
 import json
 import math
 import os
+import pwd
 import signal
 import socket
 import sys
@@ -21,7 +22,7 @@ from .datasets import DatasetService
 from .episode import camera_directories, read_episode
 from .recording import CaptureError, Collector
 from .telemetry import PACKET_LIMIT, Cycle, open_receiver, socket_default
-from .web import OperatorServer
+from .web import OperatorServer, UnixOperatorServer
 
 
 @contextmanager
@@ -155,6 +156,8 @@ def parser() -> argparse.ArgumentParser:
     _start_args(serve)
     serve.add_argument("--simulate", action="store_true")
     serve.add_argument("--port", type=int, default=8078)
+    serve.add_argument("--api-socket", type=Path, help="serve the split control API over Unix")
+    serve.add_argument("--operator-user", help="Linux account allowed to connect to the API socket")
     serve.add_argument("--dataset-root", type=Path, help="separate derived dataset directory")
     demo = sub.add_parser("demo", help="capture a short hardware-free episode")
     _start_args(demo)
@@ -172,18 +175,33 @@ def parser() -> argparse.ArgumentParser:
     bundle.add_argument("output", type=Path)
     bundle.add_argument("--min-free-bytes", type=int, default=0)
     bundle.add_argument("episodes", nargs="+", type=Path)
+    for name in ("_convert-batch-part", "_finalize-batch-parts"):
+        job = sub.add_parser(name)
+        job.add_argument("output", type=Path)
+        job.add_argument("--min-free-bytes", type=int, required=True)
+        job.add_argument("inputs", nargs="+", type=Path)
     return root
 
 
 def run(args) -> dict | None:
     if args.command == "serve":
+        if args.api_socket:
+            if not args.operator_user:
+                raise ValueError("the split API requires an operator account")
+            operator = pwd.getpwnam(args.operator_user).pw_uid
         with _launch(args) as collector, ExitStack() as stack:
             datasets = DatasetService(
                 collector, args.dataset_root or collector.root.parent / "lerobot"
             )
             stack.callback(datasets.close)
-            server = stack.enter_context(OperatorServer(args.port, collector, datasets))
-            print(f"http://127.0.0.1:{server.server_port}", flush=True)
+            if args.api_socket:
+                server = stack.enter_context(
+                    UnixOperatorServer(args.api_socket, collector, datasets, operator=operator)
+                )
+                print(f"unix://{args.api_socket}", flush=True)
+            else:
+                server = stack.enter_context(OperatorServer(args.port, collector, datasets))
+                print(f"http://127.0.0.1:{server.server_port}", flush=True)
             server.serve_forever(poll_interval=0.2)
         return None
     if args.command == "demo":
@@ -207,6 +225,15 @@ def run(args) -> dict | None:
         from .export import build_bundle
 
         return build_bundle(args.episodes, args.output, min_free_bytes=args.min_free_bytes)
+    if args.command in ("_convert-batch-part", "_finalize-batch-parts"):
+        from .batch_export import convert_part, finalize_parts
+
+        os.nice(10)
+        if args.command == "_convert-batch-part":
+            if len(args.inputs) != 1:
+                raise ValueError("one raw episode is required for each part")
+            return convert_part(args.inputs[0], args.output, args.min_free_bytes)
+        return finalize_parts(args.inputs, args.output, args.min_free_bytes)
     episode = read_episode(args.episode)
     if args.command == "check":
         return {

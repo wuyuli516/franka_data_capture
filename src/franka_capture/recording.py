@@ -9,7 +9,7 @@ import threading
 import time
 from collections import deque
 from contextlib import ExitStack, suppress
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -227,6 +227,14 @@ class Collector:
                 ),
                 "last": self._last_result,
             }
+
+    def handoff_settings(self) -> dict:
+        with self._data:
+            return asdict(self._initial_pose.handoff)
+
+    def set_handoff_settings(self, values: dict) -> dict:
+        with self._data:
+            return self._initial_pose.set_handoff(values)
 
     def edit_initial_pose(self, operation: str) -> dict:
         """Open setup, confirm fresh feedback, or cancel without replacing the reference."""

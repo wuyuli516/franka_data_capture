@@ -307,3 +307,39 @@ def test_latest_camera_policy_keeps_independent_skew_limits(tmp_path, lag):
     error = "camera clock skew" if lag == "camera" else "latest camera/robot"
     with pytest.raises(ValueError, match=error):
         analyze(root, manifest)
+
+
+@_EXPORT_STACK
+def test_final_package_reuses_two_preconverted_episodes(tmp_path):
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+    from franka_capture.batch_export import convert_part, finalize_parts
+
+    raw_paths = [tmp_path / f"source-{number}" for number in (1, 2)]
+    parts = [tmp_path / f"part-{number}" for number in (1, 2)]
+    for raw, part in zip(raw_paths, parts, strict=True):
+        publish(raw, raw_episode(raw))
+        convert_part(raw, part, 0)
+    output = tmp_path / "batch"
+    catalog = finalize_parts(parts, output, 0)
+    dataset_root = output / "dataset"
+    dataset = LeRobotDataset("local/franka", root=dataset_root, video_backend="pyav")
+    assert dataset.num_episodes == 2
+    assert len(dataset) == catalog["frames"]
+    combined_video_bytes = sorted(path.read_bytes() for path in dataset_root.rglob("*.mp4"))
+    original_video_bytes = sorted(
+        path.read_bytes() for part in parts for path in (part / "dataset").rglob("*.mp4")
+    )
+    assert combined_video_bytes == original_video_bytes
+    provenance = json.loads((dataset_root / "franka_source.json").read_text())["episodes"]
+    boundary = provenance[1]["dataset_from_index"]
+    assert dataset[boundary]["episode_index"].item() == 1
+    assert dataset[boundary]["frame_index"].item() == 0
+    assert tuple(dataset[boundary]["observation.images.left"].shape) == (3, 6, 8)
+    row = json.loads((dataset_root / "franka_alignment.jsonl").read_text().splitlines()[boundary])
+    assert row["episode_index"] == 1 and row["dataset_index"] == boundary
+    for camera in row["cameras"].values():
+        assert "episode-000001" in camera["depth_image"]
+        assert (dataset_root / camera["depth_image"]).is_file()
+    with ZipFile(output / "dataset.zip") as zipped:
+        assert zipped.testzip() is None

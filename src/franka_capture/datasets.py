@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import mkdtemp
@@ -66,8 +67,15 @@ class DatasetService:
         self._work: Path | None = None
         self._closed = False
         self._job: dict = {"state": "idle", "id": None, "error": None}
+        self._manual_queue: deque[tuple[str, list[Path]]] = deque()
         self._batch_path = raw / ".dataset-batch.json"
         self._batch = self._restore_batch()
+        self._auto_stop = threading.Event()
+        self._auto_thread: threading.Thread | None = None
+        self._auto_process: subprocess.Popen | None = None
+        self._auto_item: str | None = None
+        self._auto_log: Path | None = None
+        self._start_auto_worker()
 
     def _validate_output_root(self, path: Path) -> Path:
         if not path.is_absolute():
@@ -100,7 +108,12 @@ class DatasetService:
             self._reconcile_batch()
             if self._closed:
                 raise CaptureError("capture service is shutting down")
-            if self._process is not None or self.collector.status()["phase"] != "idle":
+            if (
+                self._process is not None
+                or self._manual_queue
+                or (self._batch and self._batch.get("target") is not None)
+                or self.collector.status()["phase"] != "idle"
+            ):
                 raise CaptureError("finish recording and conversion before changing the output")
             root = self._validate_output_root(Path(directory.strip()))
             self._prepare_output_root(root)
@@ -116,7 +129,8 @@ class DatasetService:
         value = _object(self.collector.root, self._batch_path.name)
         episodes = value.get("episodes")
         if (
-            set(value) != {"id", "task", "episodes", "pending", "export_id", "sealed"}
+            set(value) - {"target", "conversion_errors"}
+            != {"id", "task", "episodes", "pending", "export_id", "sealed"}
             or type(value.get("sealed")) is not bool
             or not isinstance(value["id"], str)
             or not re.fullmatch(r"[0-9a-f]{32}", value["id"])
@@ -142,6 +156,17 @@ class DatasetService:
             )
         ):
             raise ValueError("invalid dataset batch state")
+        target = value.get("target")
+        errors = value.get("conversion_errors", {})
+        if target is not None and (
+            type(target) is not int or not len(episodes) <= target <= MAX_EPISODES or target < 1
+        ):
+            raise ValueError("invalid dataset target")
+        if not isinstance(errors, dict) or any(
+            (key != "final" and key not in episodes) or not isinstance(reason, str)
+            for key, reason in errors.items()
+        ):
+            raise ValueError("invalid dataset conversion failures")
         return value
 
     def _store_batch(self, batch: dict | None) -> None:
@@ -150,6 +175,7 @@ class DatasetService:
         else:
             atomic_json(self._batch_path, batch)
         self._batch = batch
+        self._start_auto_worker()
 
     def _reconcile_batch(self) -> None:
         batch = self._batch
@@ -157,6 +183,8 @@ class DatasetService:
             return
         queued = batch["export_id"]
         if queued is not None:
+            if batch.get("target") is not None and self._auto_item == "final":
+                return
             try:
                 self._find_dataset(queued)
             except FileNotFoundError:
@@ -165,6 +193,9 @@ class DatasetService:
                     self._store_batch({**batch, "export_id": None})
             else:
                 self._store_batch(None)
+                if batch.get("target") is not None:
+                    shutil.rmtree(self._parts_root(batch), ignore_errors=True)
+                    self._job.update(id=queued, state="complete", error=None)
             return
         pending = batch["pending"]
         if pending and self.collector.status()["phase"] == "idle":
@@ -176,7 +207,10 @@ class DatasetService:
             else:
                 if info["task"] == batch["task"] and pending not in episodes:
                     episodes.append(pending)
-            self._store_batch({**batch, "episodes": episodes, "pending": None})
+            sealed = batch["sealed"] or (
+                batch.get("target") is not None and len(episodes) >= batch["target"]
+            )
+            self._store_batch({**batch, "episodes": episodes, "pending": None, "sealed": sealed})
 
     def _episode(self, identifier: str) -> tuple[Path, dict]:
         if not isinstance(identifier, str) or not EPISODE_ID.fullmatch(identifier):
@@ -283,6 +317,170 @@ class DatasetService:
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def _parts_root(self, batch: dict) -> Path:
+        return self.root / f".capture-parts-{batch['id']}"
+
+    def _progress(self, batch: dict) -> dict:
+        errors = batch.get("conversion_errors", {})
+        parts = self._parts_root(batch)
+        complete = [item for item in batch["episodes"] if (parts / item / "part.json").is_file()]
+        return {
+            "target": batch["target"],
+            "saved": len(batch["episodes"]),
+            "converted": len(complete),
+            "running": self._auto_item,
+            "queued": sum(
+                item not in complete and item not in errors and item != self._auto_item
+                for item in batch["episodes"]
+            ),
+            "errors": dict(errors),
+        }
+
+    def retry_conversion(self, item: str) -> dict:
+        """Requeue an errored part or the final package, without rerecording."""
+        with self._lock:
+            self._reconcile_batch()
+            batch = self._batch
+            if self._closed or batch is None or not isinstance(item, str):
+                raise CaptureError("no failed conversion to retry")
+            errors = dict(batch.get("conversion_errors", {}))
+            if item not in errors:
+                raise CaptureError("no failed conversion for that item")
+            del errors[item]
+            updated = {**batch, "conversion_errors": errors}
+            self._store_batch(updated)
+            return self._progress(updated)
+
+    def _start_auto_worker(self) -> None:
+        if (
+            self.available
+            and not self._closed
+            and self._auto_thread is None
+            and (
+                self._manual_queue
+                or (self._batch is not None and self._batch.get("target") is not None)
+            )
+        ):
+            self._auto_thread = threading.Thread(
+                target=self._auto_loop, name="capture-export", daemon=True
+            )
+            self._auto_thread.start()
+
+    def _auto_loop(self) -> None:
+        while not self._auto_stop.wait(0.25):
+            with self._lock:
+                try:
+                    self._auto_tick()
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self._job.update(state="failed", error=str(exc))
+                    if self._auto_process is None:
+                        # Keep acquisition available if the output filesystem is unavailable.
+                        self._auto_item, self._auto_log = None, None
+
+    def _auto_tick(self) -> None:
+        self._reap()
+        if self._process is not None:
+            return
+        batch = self._batch
+        if self._auto_process is not None:
+            assert batch is not None
+            code = self._auto_process.poll()
+            if code is None:
+                return
+            self._auto_process = None
+            item, log = self._auto_item, self._auto_log
+            self._auto_item, self._auto_log = None, None
+            assert item is not None and log is not None
+            if code == 0:
+                if item == "final":
+                    try:
+                        self._find_dataset(batch["export_id"])
+                    except FileNotFoundError:
+                        code = 1
+                elif not (self._parts_root(batch) / item / "part.json").is_file():
+                    code = 1
+            if code != 0:
+                try:
+                    with log.open("rb") as stream:
+                        stream.seek(max(0, log.stat().st_size - 1024))
+                        lines = stream.read().decode(errors="replace").strip().splitlines()
+                except OSError:
+                    lines = []
+                errors = {
+                    **batch.get("conversion_errors", {}),
+                    item: lines[-1][-400:] if lines else "conversion failed",
+                }
+                batch = {**batch, "conversion_errors": errors}
+                self._store_batch({**batch, "export_id": None} if item == "final" else batch)
+            else:
+                self._reconcile_batch()
+            return
+
+        self._reconcile_batch()
+        if self._manual_queue:
+            identifier, inputs = self._manual_queue.popleft()
+            try:
+                self._start_export(identifier, inputs)
+            except OSError as exc:
+                self._job = {"id": identifier, "state": "failed", "error": str(exc)}
+            return
+        batch = self._batch
+        if batch is None or batch.get("target") is None:
+            return
+        parts = self._parts_root(batch)
+        errors = batch.get("conversion_errors", {})
+        outstanding = [
+            item for item in batch["episodes"] if not (parts / item / "part.json").is_file()
+        ]
+        for item in outstanding:
+            if item not in errors:
+                try:
+                    raw, _ = self._episode(item)
+                    self._spawn_auto(batch, item, parts / item, [raw])
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    self._store_batch({**batch, "conversion_errors": {**errors, item: str(exc)}})
+                return
+        if batch["sealed"] and batch["episodes"] and not outstanding and "final" not in errors:
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+            identifier = f"dataset-{stamp}-{uuid4().hex[:12]}"
+            queued = {**batch, "export_id": identifier}
+            try:
+                self._store_batch(queued)
+                self._spawn_auto(
+                    queued,
+                    "final",
+                    self.root / identifier,
+                    [parts / item for item in batch["episodes"]],
+                )
+            except OSError as exc:
+                self._store_batch({**batch, "conversion_errors": {**errors, "final": str(exc)}})
+
+    def _spawn_auto(self, batch: dict, item: str, destination: Path, inputs: list[Path]) -> None:
+        parts = self._parts_root(batch)
+        parts.mkdir(mode=0o700, exist_ok=True)
+        log = parts / f"{item}.log"
+        cmd = [
+            sys.executable,
+            "-m",
+            "franka_capture",
+            "_finalize-batch-parts" if item == "final" else "_convert-batch-part",
+            str(destination),
+            "--min-free-bytes",
+            str(self.collector.min_free_mb * 1_000_000),
+            "--",
+            *(str(path) for path in inputs),
+        ]
+        with log.open("wb") as stream:
+            process = subprocess.Popen(
+                cmd,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                env=self._conversion_env(parts),
+                start_new_session=True,
+            )
+        self._auto_process, self._auto_item, self._auto_log = process, item, log
+
     def catalog(self) -> dict:
         with self._lock:
             self._reap()
@@ -312,10 +510,19 @@ class DatasetService:
                 "episodes": episodes,
                 "datasets": finished,
                 "job": dict(self._job),
+                "export_queue": len(self._manual_queue),
                 "paths": self.output_paths(),
                 "available": self.available,
                 "batch": (
-                    {**self._batch, "episodes": list(self._batch["episodes"])}
+                    {
+                        **self._batch,
+                        "episodes": list(self._batch["episodes"]),
+                        "progress": (
+                            self._progress(self._batch)
+                            if self._batch.get("target") is not None
+                            else None
+                        ),
+                    }
                     if self._batch
                     else None
                 ),
@@ -325,17 +532,19 @@ class DatasetService:
         with self._lock:
             return self._find_dataset(identifier)[0]
 
-    def start_recording(self, task: str) -> dict:
+    def start_recording(self, task: str, target: int | None = None) -> dict:
         with self._lock:
             if self._closed:
                 raise CaptureError("capture service is shutting down")
             self._reap()
             self._reconcile_batch()
-            if self._process is not None:
-                raise CaptureError("wait for dataset conversion before recording")
             if not isinstance(task, str) or not 1 <= len(task.strip()) <= 160:
                 raise CaptureError("enter a task name (1–160 characters)")
             task = task.strip()
+            if target is not None and (type(target) is not int or not 1 <= target <= MAX_EPISODES):
+                raise ValueError("set a target of 1–200 episodes")
+            if target is not None and not self.available:
+                raise CaptureError("background conversion requires the export dependency extra")
             batch = self._batch
             if batch and batch["sealed"]:
                 raise CaptureError("this dataset is closed; retry conversion before recording")
@@ -343,6 +552,13 @@ class DatasetService:
                 raise CaptureError("finish the current dataset before changing its task name")
             if batch and len(batch["episodes"]) >= MAX_EPISODES:
                 raise CaptureError("finish the current dataset: it already has 200 saved episodes")
+            saved = len(batch["episodes"]) if batch and batch["task"] == task else 0
+            previous_target = batch.get("target") if batch and batch["task"] == task else None
+            if previous_target is not None and target not in (None, previous_target) and saved:
+                raise CaptureError("finish this batch before changing its target")
+            target = previous_target if target is None else target
+            if target is not None and saved >= target:
+                raise CaptureError("the target must exceed the number already saved")
             state = self.collector.start(task)
             ident = state.get("episode")
             if ident is not None and (
@@ -359,7 +575,10 @@ class DatasetService:
                     "sealed": False,
                 }
             try:
-                self._store_batch({**batch, "pending": ident})
+                next_batch = {**batch, "pending": ident}
+                if target is not None:
+                    next_batch["target"] = target
+                self._store_batch(next_batch)
             except OSError as exc:
                 self.collector.finish("abort", reason="could not persist dataset batch")
                 raise CaptureError(f"could not persist dataset batch: {exc}") from exc
@@ -384,6 +603,9 @@ class DatasetService:
             batch = self._batch
             if batch is None or not batch["episodes"]:
                 raise CaptureError("at least one saved episode is required")
+            if batch.get("target") is not None:
+                self._store_batch({**batch, "sealed": True})
+                return {"state": "queued"}
             return self.start(list(batch["episodes"]), _batch={**batch, "sealed": True})
 
     def start(self, identifiers: list[str], *, _batch: dict | None = None) -> dict:
@@ -400,10 +622,6 @@ class DatasetService:
             self._reap()
             if not self.available:
                 raise CaptureError("dataset conversion requires the export dependency extra")
-            if self._process is not None:
-                raise CaptureError("a dataset conversion is already running")
-            if self.collector.status()["phase"] != "idle":
-                raise CaptureError("finish recording before starting dataset conversion")
             checked = [self._episode(i) for i in identifiers]
             if len({info["task"] for _, info in checked}) != 1:
                 raise ValueError("select episodes from the same task")
@@ -411,62 +629,77 @@ class DatasetService:
                 raise ValueError("single- and dual-camera episodes cannot share one dataset")
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
             identifier = f"dataset-{stamp}-{uuid4().hex[:12]}"
-            work = Path(mkdtemp(prefix=f".{identifier}.", dir=self.root))
-            output = work / identifier
-            log = work / "export.log"
-            env = {
-                **os.environ,
-                "HF_HUB_OFFLINE": "1",
-                "HF_DATASETS_OFFLINE": "1",
-                "OPENBLAS_NUM_THREADS": "1",
-                "OMP_NUM_THREADS": "1",
-                "MKL_NUM_THREADS": "1",
-                "TMPDIR": str(work),
-                "HF_HOME": str(work / "hf"),
-                "HF_DATASETS_CACHE": str(work / "hf" / "datasets"),
-            }
-            cmd = [
-                sys.executable,
-                "-m",
-                "franka_capture",
-                "_export-bundle",
-                str(output),
-                "--min-free-bytes",
-                str(self.collector.min_free_mb * 1_000_000),
-                "--",
-                *(str(p) for p, _ in checked),
-            ]
-            try:
+            inputs = [path for path, _ in checked]
+            if self._process is not None or self._auto_process is not None or self._manual_queue:
                 if _batch is not None:
-                    self._store_batch({**_batch, "export_id": identifier})
-                with log.open("xb") as stream:
-                    self._process = subprocess.Popen(
-                        cmd,
-                        stdout=stream,
-                        stderr=subprocess.STDOUT,
-                        stdin=subprocess.DEVNULL,
-                        env=env,
-                        start_new_session=True,
-                    )
-            except OSError:
-                shutil.rmtree(work, ignore_errors=True)
-                if _batch is not None:
-                    self._reconcile_batch()
-                raise
-            self._work = work
-            self._job = {"id": identifier, "state": "running", "error": None}
-            return dict(self._job)
+                    raise CaptureError("wait for dataset conversion before ending the legacy batch")
+                self._manual_queue.append((identifier, inputs))
+                self._start_auto_worker()
+                return {"id": identifier, "state": "queued", "error": None}
+            return self._start_export(identifier, inputs, _batch=_batch)
+
+    def _start_export(
+        self, identifier: str, inputs: list[Path], *, _batch: dict | None = None
+    ) -> dict:
+        work = Path(mkdtemp(prefix=f".{identifier}.", dir=self.root))
+        cmd = [
+            sys.executable,
+            "-m",
+            "franka_capture",
+            "_export-bundle",
+            str(work / identifier),
+            "--min-free-bytes",
+            str(self.collector.min_free_mb * 1_000_000),
+            "--",
+            *(str(path) for path in inputs),
+        ]
+        try:
+            if _batch is not None:
+                self._store_batch({**_batch, "export_id": identifier})
+            with (work / "export.log").open("xb") as stream:
+                self._process = subprocess.Popen(
+                    cmd,
+                    stdout=stream,
+                    stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                    env=self._conversion_env(work),
+                    start_new_session=True,
+                )
+        except OSError:
+            shutil.rmtree(work, ignore_errors=True)
+            if _batch is not None:
+                self._reconcile_batch()
+            raise
+        self._work = work
+        self._job = {"id": identifier, "state": "running", "error": None}
+        return dict(self._job)
+
+    @staticmethod
+    def _conversion_env(work: Path) -> dict[str, str]:
+        return {
+            **os.environ,
+            "HF_HUB_OFFLINE": "1",
+            "HF_DATASETS_OFFLINE": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "TMPDIR": str(work),
+            "HF_HOME": str(work / "hf"),
+            "HF_DATASETS_CACHE": str(work / "hf" / "datasets"),
+        }
 
     def close(self) -> None:
+        self._auto_stop.set()
         with self._lock:
             self._closed = True
+            for process in (self._process, self._auto_process):
+                if process is not None and process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
             self._reap()
-            if self._process is not None:
-                process = self._process
-                process.terminate()
-                try:
-                    process.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-                self._reap()
+        if self._auto_thread is not None:
+            self._auto_thread.join()

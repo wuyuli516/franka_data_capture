@@ -12,10 +12,16 @@ from uuid import uuid4
 from .episode import atomic_json
 from .telemetry import MAX_OPEN_M, Cycle
 
-JOINT_TOLERANCE_RAD = 0.05
-GRIPPER_TOLERANCE_M = 0.005
+JOINT_TOLERANCE_RAD = math.radians(10)
+GRIPPER_TOLERANCE_M = 0.035
 HOLD_NS = 300_000_000
 REQUEST_NS = 1_500_000_000
+
+
+@dataclass(frozen=True)
+class HandoffSettings:
+    handoff_joint_tolerance_deg: float = math.degrees(JOINT_TOLERANCE_RAD)
+    handoff_gripper_tolerance_pp: float = 100 * GRIPPER_TOLERANCE_M / MAX_OPEN_M
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,20 @@ class InitialPoseGate:
         self.request_epoch: str | None = None
         self.request_until_ns = 0
         self.request_error = ""
+        self.handoff = HandoffSettings()
+
+    def set_handoff(self, values: dict) -> dict:
+        """Accept matching legacy UI settings without overriding the shared limits."""
+        if self.pose_file is None or self.request_file is None:
+            raise ValueError("the automatic return workflow is not configured")
+        shared = asdict(self.handoff)
+        if set(values) != set(shared) or any(
+            type(values[key]) not in (int, float)
+            or not math.isclose(values[key], limit, rel_tol=0.0, abs_tol=0.005)
+            for key, limit in shared.items()
+        ):
+            raise ValueError("handoff uses the same tolerances as recording")
+        return shared
 
     def save(self, cycle: Cycle) -> None:
         if self.pose_file is None:
@@ -107,6 +127,7 @@ class InitialPoseGate:
                     "id": self.request_id,
                     "expires_ns": self.request_until_ns,
                     "joints_rad": self.pose.joints_rad,
+                    "handoff": asdict(self.handoff),
                 },
             )
         except OSError as exc:
@@ -149,7 +170,7 @@ class InitialPoseGate:
                 for target, delta in zip(target_joints, alignment.target_rad, strict=True)
             )
             leader_opening = target_opening + alignment.opening
-            joint_limit = gripper_limit = alignment.tolerance
+            joint_limit, gripper_limit = alignment.tolerance, alignment.gripper_limit
         elif phase in ("idle", "failed"):
             leader_joints = cycle.requested[:7]
             leader_opening = 1 - cycle.requested[-1]
