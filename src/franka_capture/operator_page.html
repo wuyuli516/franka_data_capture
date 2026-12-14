@@ -2,11 +2,15 @@
 <html lang="zh-CN" data-desk-check="off">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Franka 数采</title>
+<title data-i18n>Franka 数采</title>
 <style>
 body { font:16px system-ui,sans-serif; margin:auto; padding:1.5rem 1rem;
        max-width:62rem; color:#182026; background:#f5f7f8 }
-h1 { margin:0 0 .75rem }
+.page-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+               gap:.5rem 1rem; margin:0 0 .75rem }
+h1 { margin:0 }
+.page-header label { display:flex; align-items:center; gap:.5rem }
+#ui-language { font:inherit; padding:.35rem }
 h2 { margin:0 0 .5rem; font-size:1.2rem }
 p { line-height:1.5 }
 section { padding:1rem; border:1px solid #dce2e5; border-radius:.6rem;
@@ -87,80 +91,87 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor:pointer }
 .archive a { white-space:nowrap }
 </style>
 <main>
-<h1>Franka 数采</h1>
+<header class="page-header">
+<h1 data-i18n>Franka 数采</h1>
+<label><span data-i18n>界面语言</span>
+<select id="ui-language">
+<option value="zh-CN" lang="zh-CN">简体中文</option>
+<option value="en" lang="en">English</option>
+</select></label>
+</header>
 <div id="desk-readiness" class="desk-readiness" role="status" aria-atomic="true" hidden>
-<p id="desk-summary">正在核对 FCI 和关节锁…</p>
+<p id="desk-summary" data-i18n>正在核对 FCI 和关节锁…</p>
 <p id="desk-detail" hidden></p>
 </div>
-<section aria-label="预览和录制">
-<div class="follow-controls" aria-label="跟随控制">
-<p id="follow-status" role="status">正在读取跟随状态…</p>
+<section aria-label="预览和录制" data-i18n-attributes="aria-label">
+<div class="follow-controls" aria-label="跟随控制" data-i18n-attributes="aria-label">
+<p id="follow-status" role="status" data-i18n>正在读取跟随状态…</p>
 <details id="alignment-preview" class="alignment-preview" data-live-alignment open hidden>
-<summary id="alignment-title">实时对齐动画</summary>
+<summary id="alignment-title" data-i18n>实时对齐动画</summary>
 <div class="alignment-content">
-<p>两臂分别以各自的底座为参考。小主臂用简化骨架显示关节方向。</p>
+<p data-i18n>两臂分别以各自的底座为参考。小主臂用简化骨架显示关节方向。</p>
 <div class="alignment-toolbar">
-<label>视角 <select id="alignment-view">
-<option value="oblique">斜视</option><option value="front">正视</option>
-<option value="side">侧视</option><option value="top">俯视</option>
-<option value="custom" disabled>自定义</option>
+<label><span data-i18n>视角</span> <select id="alignment-view">
+<option value="oblique" data-i18n>斜视</option><option value="front" data-i18n>正视</option>
+<option value="side" data-i18n>侧视</option><option value="top" data-i18n>俯视</option>
+<option value="custom" disabled data-i18n>自定义</option>
 </select></label>
-<span class="alignment-zoom" role="group" aria-label="缩放">
-<button id="alignment-zoom-out" type="button" aria-label="缩小">−</button>
-<output id="alignment-zoom" aria-label="缩放比例">100%</output>
-<button id="alignment-zoom-in" type="button" aria-label="放大">＋</button>
+<span class="alignment-zoom" role="group" aria-label="缩放" data-i18n-attributes="aria-label">
+<button id="alignment-zoom-out" type="button" aria-label="缩小" data-i18n-attributes="aria-label">−</button>
+<output id="alignment-zoom" aria-label="缩放比例" data-i18n-attributes="aria-label">100%</output>
+<button id="alignment-zoom-in" type="button" aria-label="放大" data-i18n-attributes="aria-label">＋</button>
 </span>
-<button id="alignment-view-reset" type="button">重置视图</button>
-<button id="alignment-guide" type="button" disabled>演示这个关节怎么转</button>
+<button id="alignment-view-reset" type="button" data-i18n>重置视图</button>
+<button id="alignment-guide" type="button" disabled data-i18n>演示这个关节怎么转</button>
 </div>
 <p id="alignment-guidance"></p>
 <div class="alignment-diagrams">
-<figure><figcaption>小主臂 · 实时姿态</figcaption>
+<figure><figcaption data-i18n>小主臂 · 实时姿态</figcaption>
 <canvas id="alignment-leader" width="420" height="265" tabindex="0"
-aria-label="小主臂骨架，可拖动或用方向键旋转">小主臂骨架</canvas></figure>
-<figure><figcaption>大臂 · 实时姿态</figcaption>
+aria-label="小主臂骨架，可拖动或用方向键旋转" data-i18n data-i18n-attributes="aria-label">小主臂骨架</canvas></figure>
+<figure><figcaption data-i18n>大臂 · 实时姿态</figcaption>
 <canvas id="alignment-follower" width="420" height="265" tabindex="0"
-aria-label="大臂骨架，可拖动或用方向键旋转">大臂骨架</canvas></figure>
+aria-label="大臂骨架，可拖动或用方向键旋转" data-i18n data-i18n-attributes="aria-label">大臂骨架</canvas></figure>
 </div>
-<p>拖动旋转，滚轮或「＋／−」缩放，两幅图同步。虚线是对齐目标，点击关节可看旋转方向。</p>
+<p data-i18n>拖动旋转，滚轮或「＋／−」缩放，两幅图同步。虚线是对齐目标，点击关节可看旋转方向。</p>
 <div class="alignment-scroll">
 <table class="alignment-grid">
-<thead><tr><th scope="col">关节</th><th scope="col">小主臂 / 目标</th>
-<th scope="col">对齐偏差</th><th scope="col">往哪调</th><th scope="col">调整趋势</th></tr></thead>
+<thead><tr><th scope="col" data-i18n>关节</th><th scope="col" data-i18n>小主臂 / 目标</th>
+<th scope="col" data-i18n>对齐偏差</th><th scope="col" data-i18n>往哪调</th><th scope="col" data-i18n>调整趋势</th></tr></thead>
 <tbody id="alignment-joints"></tbody>
 </table>
 </div>
 </div>
 </details>
 <details id="startup-motion" class="startup-motion" hidden>
-<summary>查看启动动作</summary>
+<summary data-i18n>查看启动动作</summary>
 <p id="motion-target"></p>
 </details>
 <label><input id="motion-confirmed" type="checkbox" autocomplete="off">
-我在机械臂旁，已确认工作区清空、急停可用，并核对回零和夹爪动作</label>
-<button id="follow-start" disabled>启动跟随</button>
-<button id="follow-stop" disabled>停止跟随</button>
+<span data-i18n>我在机械臂旁，已确认工作区清空、急停可用，并核对回零和夹爪动作</span></label>
+<button id="follow-start" disabled data-i18n>启动跟随</button>
+<button id="follow-stop" disabled data-i18n>停止跟随</button>
 <p id="follow-detail" role="status"></p>
 </div>
-<p id="status" role="status">正在读取设备状态…</p>
+<p id="status" role="status" data-i18n>正在读取设备状态…</p>
 <p id="telemetry-stats" role="status"></p>
 <div class="panes">
-<figure data-panel="left"><figcaption class="panel-title"><span>左相机</span>
-<select aria-label="左相机预览模式"><option value="color">RGB</option>
-<option value="depth">深度</option><option value="rgbd">RGBD</option></select></figcaption>
-<div class="panel-images"><img alt="左相机 RGB"><img alt="左相机深度" hidden></div>
-<p class="panel-stats" role="status">等待相机</p></figure>
-<figure data-panel="right"><figcaption class="panel-title"><span>右相机</span>
-<select aria-label="右相机预览模式"><option value="color">RGB</option>
-<option value="depth">深度</option><option value="rgbd">RGBD</option></select></figcaption>
-<div class="panel-images"><img alt="右相机 RGB"><img alt="右相机深度" hidden></div>
-<p class="panel-stats" role="status">等待相机</p></figure>
+<figure data-panel="left"><figcaption class="panel-title"><span data-i18n>左相机</span>
+<select aria-label="左相机预览模式" data-i18n-attributes="aria-label"><option value="color">RGB</option>
+<option value="depth" data-i18n>深度</option><option value="rgbd">RGBD</option></select></figcaption>
+<div class="panel-images"><img alt="左相机 RGB" data-i18n-attributes="alt"><img alt="左相机深度" hidden data-i18n-attributes="alt"></div>
+<p class="panel-stats" role="status" data-i18n>等待相机</p></figure>
+<figure data-panel="right"><figcaption class="panel-title"><span data-i18n>右相机</span>
+<select aria-label="右相机预览模式" data-i18n-attributes="aria-label"><option value="color">RGB</option>
+<option value="depth" data-i18n>深度</option><option value="rgbd">RGBD</option></select></figcaption>
+<div class="panel-images"><img alt="右相机 RGB" data-i18n-attributes="alt"><img alt="右相机深度" hidden data-i18n-attributes="alt"></div>
+<p class="panel-stats" role="status" data-i18n>等待相机</p></figure>
 </div>
-<p><label for="task">任务指令（Prompt）</label>
+<p><label for="task" data-i18n>任务指令（Prompt）</label>
 <input id="task" required maxlength="160" aria-describedby="task-error"
-       placeholder="例如：抓取并放置方块">
-<span id="task-error" hidden>请先填写任务指令。</span></p>
-<p><label for="batch-goal">本批目标条数</label>
+       placeholder="例如：抓取并放置方块" data-i18n-attributes="placeholder">
+<span id="task-error" hidden data-i18n>请先填写任务指令。</span></p>
+<p><label for="batch-goal" data-i18n>本批目标条数</label>
 <input id="batch-goal" type="number" min="1" max="200" step="1" value="30"></p>
 <div id="initial-pose" hidden>
 <p id="initial-pose-status" role="status"></p>
@@ -171,42 +182,44 @@ aria-label="大臂骨架，可拖动或用方向键旋转">大臂骨架</canvas>
 <p id="leader-joint-diffs" role="status"></p>
 <p id="leader-gripper-diff"></p>
 </div>
-<button id="initial-pose-start" disabled>开始设置 Initial Pose</button>
-<button id="initial-pose-confirm" hidden disabled>确定 Initial Pose</button>
-<button id="initial-pose-cancel" hidden disabled>取消设置</button>
+<button id="initial-pose-start" disabled data-i18n>开始设置 Initial Pose</button>
+<button id="initial-pose-confirm" hidden disabled data-i18n>确定 Initial Pose</button>
+<button id="initial-pose-cancel" hidden disabled data-i18n>取消设置</button>
 </div>
-<button id="record" disabled>开始录制</button>
-<button id="save" disabled>保存</button>
-<button id="discard" disabled>丢弃</button>
-<button id="finish-batch" disabled>提前结束本批</button>
+<button id="record" disabled data-i18n>开始录制</button>
+<button id="save" disabled data-i18n>保存</button>
+<button id="discard" disabled data-i18n>丢弃</button>
+<button id="finish-batch" disabled data-i18n>提前结束本批</button>
 <p id="batch-status" role="status"></p>
-<progress id="batch-progress" aria-label="录制进度" hidden></progress>
+<progress id="batch-progress" aria-label="录制进度" hidden data-i18n-attributes="aria-label"></progress>
 <p id="batch-encoding" role="status"></p>
 <ul id="batch-errors" hidden></ul>
 <p id="message" role="status"></p>
 </section>
 <section aria-labelledby="episodes-title">
-<h2 id="episodes-title">已保存回合</h2>
-<p>连续采集会自动转换。也可以选择已保存的同任务回合，加入导出队列。</p>
-<p id="episode-empty" hidden>没有可转换的回合。请先录制并保存。</p>
+<h2 id="episodes-title" data-i18n>已保存回合</h2>
+<p data-i18n>连续采集会自动转换。也可以选择已保存的同任务回合，加入导出队列。</p>
+<p id="episode-empty" hidden data-i18n>没有可转换的回合。请先录制并保存。</p>
 <ul id="episode-list"></ul>
-<button id="export" disabled>转换所选回合为 LeRobot</button>
+<button id="export" disabled data-i18n>转换所选回合为 LeRobot</button>
 <div id="dataset-paths" hidden>
 <p id="dataset-raw-root"></p>
 <p id="dataset-default-root"></p>
-<p><label for="dataset-output-root">导出保存位置（服务器绝对路径）</label>
+<p><label for="dataset-output-root" data-i18n>导出保存位置（服务器绝对路径）</label>
 <input id="dataset-output-root" autocomplete="off" placeholder="/path/to/lerobot"></p>
-<button id="dataset-output" disabled>应用导出目录</button>
+<button id="dataset-output" disabled data-i18n>应用导出目录</button>
 </div>
-<p id="dataset-status" role="status">正在读取数据目录…</p>
+<p id="dataset-status" role="status" data-i18n>正在读取数据目录…</p>
 </section>
 <section aria-labelledby="datasets-title">
-<h2 id="datasets-title">已转换数据集</h2>
-<p id="dataset-empty" hidden>还没有可下载的数据集。</p>
+<h2 id="datasets-title" data-i18n>已转换数据集</h2>
+<p id="dataset-empty" hidden data-i18n>还没有可下载的数据集。</p>
 <ul id="dataset-list"></ul>
 </section>
 </main>
-<script>
+<script type="module">
+import { diagnostic, setupLanguage, translate as t } from "./assets/operator_language.mjs";
+
 const el = id => document.getElementById(id);
 const poseOperations = {"initial-pose-start":"start", "initial-pose-confirm":"confirm",
   "initial-pose-cancel":"cancel"};
@@ -219,6 +232,7 @@ let captureError = "", exportError = "", followError = "";
 let follow = null, followAction = false;
 const deskRequired = document.documentElement.dataset.deskCheck === "required";
 let deskReady = false, checkingDesk = false;
+let deskState, deskReadFailed = false;
 const panels = [...document.querySelectorAll("[data-panel]")].map(panel => ({
   panel, role:panel.dataset.panel, camera:null, key:"", fetching:false,
   images:[...panel.querySelectorAll("img")], mode:panel.querySelector("select"),
@@ -267,8 +281,8 @@ function updateControls() {
   task.setAttribute("aria-invalid", String(showTaskError));
   el("task-error").hidden = !showTaskError;
   el("batch-goal").disabled = !!action || !idle || !!batch?.progress;
-  text("finish-batch", batch?.progress ? (batch.sealed ? "本批录制已结束" : "提前结束本批") :
-    batch?.sealed && !exporting ? "重试转换" : "提前结束本批");
+  text("finish-batch", t(batch?.progress ? (batch.sealed ? "本批录制已结束" : "提前结束本批") :
+    batch?.sealed && !exporting ? "重试转换" : "提前结束本批"));
   el("finish-batch").disabled = !!action || !idle || (exporting && !batch?.progress) ||
     !catalog?.available || !batch?.episodes?.length || (!!batch?.progress && batch.sealed);
   const phase = follow?.phase;
@@ -300,16 +314,18 @@ function clearImage(img) {
 function renderFollow() {
   const labels = {idle:"待启动", starting:"正在启动", following:"跟随中",
     stopping:"正在停止", error:"跟随异常", unmanaged:"此入口不控制跟随"};
-  text("follow-status", "跟随 · " + (labels[follow?.phase] || "连接中断"));
-  const home = follow?.home_source === "demonstration" ? "前往示范起始位" : "回零";
+  text("follow-status", t("跟随 · {status}", {status:t(labels[follow?.phase] || "连接中断")}));
+  const home = t(follow?.home_source === "demonstration" ? "前往示范起始位" : "回零");
   const target = Array.isArray(follow?.home_degrees) ?
-    home + " [" + follow.home_degrees.map(q => q + "°").join(", ") +
-    "] · 打开夹爪至 " + follow.gripper_open_mm + " mm" : "";
+    t("{home} [{angles}] · 打开夹爪至 {opening} mm", {
+      home, angles:follow.home_degrees.map(q => q + "°").join(", "), opening:follow.gripper_open_mm
+    }) : "";
   el("startup-motion").hidden = !target;
   text("motion-target", target);
-  const noAuth = follow?.authorized === false ? "本次会话没有系统授权，无法启动跟随。" : "";
-  text("follow-detail", followError || (follow ?
-    [noAuth, follow.startup_target_error, follow.detail, follow.log_path].filter(Boolean).join(" · ") : ""));
+  const noAuth = follow?.authorized === false ? t("本次会话没有系统授权，无法启动跟随。") : "";
+  text("follow-detail", followError ? diagnostic(followError) : [
+    noAuth, diagnostic(follow?.startup_target_error), diagnostic(follow?.detail), follow?.log_path
+  ].filter(Boolean).join(" · "));
 }
 function fmtRate(value) {
   return Number.isFinite(value) ? Number(value).toFixed(1) + " FPS" : "—";
@@ -333,14 +349,16 @@ function renderPanel(tile, camera, role) {
   tile.images[1].hidden = mode === "color";
   tile.panel.querySelector(".panel-images").classList.toggle("split", mode === "rgbd");
   if (!online || !camera) {
-    tile.stats.textContent = camera?.error || "等待相机";
+    tile.stats.textContent = diagnostic(camera?.error) || t("等待相机");
     return;
   }
   const f = camera.observed_fps, m = camera.metadata, c = camera.configuration;
-  tile.stats.textContent = "RGB " + size(m, c, "color") + " · " +
-    fmtRate(f?.color ?? f?.rgb) + "　深度 " + size(m, c, "depth") + " · " +
-    fmtRate(f?.depth) + (Number.isFinite(camera.frame_age_s) ?
-      "　帧龄 " + Math.round(camera.frame_age_s * 1000) + " ms" : "");
+  tile.stats.textContent = [
+    "RGB " + size(m, c, "color") + " · " + fmtRate(f?.color ?? f?.rgb),
+    t("深度") + " " + size(m, c, "depth") + " · " + fmtRate(f?.depth),
+    Number.isFinite(camera.frame_age_s) ?
+      t("帧龄 {age} ms", {age:Math.round(camera.frame_age_s * 1000)}) : "",
+  ].filter(Boolean).join("　");
 }
 function renderLeaderAlignment(pose) {
   const waiting = pose.return_phase === "awaiting_leader";
@@ -348,7 +366,7 @@ function renderLeaderAlignment(pose) {
   if (!waiting) return;
   const values = pose.leader_alignment;
   if (!values) {
-    text("leader-joint-diffs", "等待主臂实测反馈");
+    text("leader-joint-diffs", t("等待主臂实测反馈"));
     text("leader-gripper-diff", "");
     return;
   }
@@ -357,15 +375,20 @@ function renderLeaderAlignment(pose) {
     let value = "J" + (i + 1) + " " + signed(joint.target_deg) + "°";
     if (Math.abs(joint.follower_deg) > values.joint_tolerance_deg &&
         Math.abs(joint.target_deg) <= values.joint_tolerance_deg) {
-      value += "（对从臂 " + signed(joint.follower_deg) + "°）";
+      value += t("（对从臂 {degrees}°）", {degrees:signed(joint.follower_deg)});
     }
-    return value + (joint.aligned ? "" : " 未对齐");
+    return value + (joint.aligned ? "" : " " + t("未对齐"));
   });
-  text("leader-joint-diffs", "主臂相对回位目标 · " + joints.join(" · ") +
-    "　｜　关节容差 ±" + values.joint_tolerance_deg.toFixed(1) + "°");
-  text("leader-gripper-diff", "主臂夹爪手柄开度偏差 · " + signed(values.gripper_error_pp) +
-    " 个百分点" + (values.gripper_aligned ? "" : "（未对齐）") +
-    "　｜　容差 ±" + values.gripper_tolerance_pp.toFixed(1) + " 个百分点");
+  text("leader-joint-diffs", t("主臂相对回位目标 · {joints} ｜ 关节容差 ±{limit}°", {
+    joints:joints.join(" · "), limit:values.joint_tolerance_deg.toFixed(1)
+  }));
+  const gripper = t("主臂夹爪手柄开度偏差 · {error} 个百分点", {
+    error:signed(values.gripper_error_pp)
+  });
+  text("leader-gripper-diff", [
+    gripper, values.gripper_aligned ? "" : t("未对齐"),
+    t("容差 ±{limit} 个百分点", {limit:values.gripper_tolerance_pp.toFixed(1)})
+  ].filter(Boolean).join(" · "));
 }
 function renderInitialPose(pose) {
   el("initial-pose").hidden = !pose?.available;
@@ -379,17 +402,20 @@ function renderInitialPose(pose) {
   const delta = (value, format) => (value >= 0 ? "+" : "−") + format(Math.abs(value));
   el("initial-pose-target").hidden = !target;
   text("initial-pose-target", target ?
-    "目标关节角 · " + joints(target.joints_rad, q => angle(q * 180 / Math.PI)) +
-      "　｜　夹爪目标开口 · " + opening(target.gripper_open_m * 1000) : "");
+    t("目标关节角 · {joints} ｜ 夹爪目标开口 · {opening}", {
+      joints:joints(target.joints_rad, q => angle(q * 180 / Math.PI)),
+      opening:opening(target.gripper_open_m * 1000)
+    }) : "");
   el("initial-pose-error").hidden = !pose.return_error;
-  text("initial-pose-error", pose.return_error || "");
+  text("initial-pose-error", diagnostic(pose.return_error));
 
   if (pose.editing) {
-    text("initial-pose-status", "正在设置示范起始位 · 调整并摆稳后，点击「确定 Initial Pose」");
+    text("initial-pose-status", t("正在设置示范起始位 · 调整并摆稳后，点击「确定 Initial Pose」"));
     const current = pose.current;
     text("initial-pose-detail", current ?
-      "当前实测关节角 · " + joints(current.joints_deg, angle) +
-        "　｜　夹爪实测开口 · " + opening(current.gripper_mm) : "等待实测关节和夹爪反馈");
+      t("当前实测关节角 · {joints} ｜ 夹爪实测开口 · {opening}", {
+        joints:joints(current.joints_deg, angle), opening:opening(current.gripper_mm)
+      }) : t("等待实测关节和夹爪反馈"));
     return;
   }
   const phases = {
@@ -398,36 +424,40 @@ function renderInitialPose(pose) {
     awaiting_leader: "从臂已回位，等待主臂和夹爪命令对齐",
     failed: "自动回位未完成",
   };
-  text("initial-pose-status", "示范起始位 · " + (phases[pose.return_phase] ||
-    (!target ? "尚未保存" : pose.at_pose ? "已到起始位" : "等待回到起始位")));
+  const phase = phases[pose.return_phase] ||
+    (!target ? "尚未保存" : pose.at_pose ? "已到起始位" : "等待回到起始位");
+  text("initial-pose-status", t("示范起始位 · {status}", {status:t(phase)}));
   text("initial-pose-detail", pose.joints_error_deg ?
-    "当前关节偏差（实测 − 目标） · " + joints(pose.joints_error_deg, q => delta(q, angle)) +
-      "　｜　夹爪开口偏差 · " + delta(pose.gripper_error_mm, opening) :
-    target ? "当前偏差 · 等待实测关节和夹爪反馈" : "");
+    t("当前关节偏差（实测 − 目标） · {joints} ｜ 夹爪开口偏差 · {opening}", {
+      joints:joints(pose.joints_error_deg, q => delta(q, angle)),
+      opening:delta(pose.gripper_error_mm, opening)
+    }) : target ? t("当前偏差 · 等待实测关节和夹爪反馈") : "");
 }
 function renderCapture() {
   const s = capture;
   if (!s) {
-    text("status", "连接中断");
+    text("status", t("连接中断"));
   } else {
     const phase = {idle:"空闲", recording:"正在录制", finishing:"正在保存或检查"}[s.phase];
-    text("status", (s.simulated ? "模拟 · " : "") + phase +
-      "　遥测 " + (s.robot_fresh ? "在线" : "未就绪") +
-      "　相机 " + (s.camera_fresh ? "在线" : "未就绪") +
-      (s.phase === "recording" ? "　关节周期 " + s.robot_cycles : ""));
+    text("status", [
+      s.simulated ? t("模拟") : "", t(phase),
+      t("遥测") + " " + t(s.robot_fresh ? "在线" : "未就绪"),
+      t("相机") + " " + t(s.camera_fresh ? "在线" : "未就绪"),
+      s.phase === "recording" ? t("关节周期 {count}", {count:s.robot_cycles}) : "",
+    ].filter(Boolean).join(" · "));
   }
-  text("telemetry-stats", "遥测 · " + (s?.robot_fresh ? "在线" : "未就绪") +
+  text("telemetry-stats", t("遥测") + " · " + t(s?.robot_fresh ? "在线" : "未就绪") +
     " · " + (Number.isFinite(s?.robot_fps) ? s.robot_fps.toFixed(1) + " Hz" : "— Hz") +
-    (Number.isFinite(s?.robot_age_ms) ? " · 更新时延 " + s.robot_age_ms + " ms" : ""));
+    (Number.isFinite(s?.robot_age_ms) ? " · " + t("更新时延 {age} ms", {age:s.robot_age_ms}) : ""));
   renderFollow();
   renderInitialPose(s?.initial_pose);
   const last = s?.last;
-  text("message", captureError || (action === "save" ? "正在检查并保存…" : "") ||
-    s?.error || (last ? outcomes[last.result] + " · " + last.path +
-      (last.error ? " · " + last.error : "") : "") || (!s?.camera_fresh && s?.camera?.error) || "");
+  text("message", diagnostic(captureError) || (action === "save" ? t("正在检查并保存…") : "") ||
+    diagnostic(s?.error) || (last ? [t(outcomes[last.result]), last.path, diagnostic(last.error)]
+      .filter(Boolean).join(" · ") : "") || (!s?.camera_fresh && diagnostic(s?.camera?.error)) || "");
   const cameras = s?.cameras || (s?.camera ? {default:s.camera} : {});
   const single = !!cameras.default;
-  panels[0].name.textContent = single ? "相机" : "左相机";
+  panels[0].name.textContent = t(single ? "相机" : "左相机");
   panels[1].panel.hidden = single;
   for (const tile of panels) {
     const role = single && tile.role === "left" ? "default" : tile.role;
@@ -435,8 +465,10 @@ function renderCapture() {
   }
 }
 function entryDetails(item) {
-  return item.frames + " 帧 · " + item.fps + " FPS" +
-    (item.cameras === 2 ? " · 双相机" : "") + (item.simulated ? " · 模拟" : "");
+  return [
+    t("{frames} 帧 · {fps} FPS", {frames:item.frames, fps:item.fps}),
+    item.cameras === 2 ? t("双相机") : "", item.simulated ? t("模拟") : ""
+  ].filter(Boolean).join(" · ");
 }
 function renderEpisodes(episodes) {
   el("episode-list").replaceChildren();
@@ -483,10 +515,11 @@ function renderArchives(datasets) {
     title.textContent = dataset.task;
     id.className = "episode-id";
     id.textContent = dataset.id;
-    info.append(title, " · " + dataset.episodes.length + " 回合 · " + entryDetails(dataset), id);
+    info.append(title, " · " + t("{count} 回合", {count:dataset.episodes.length}) +
+      " · " + entryDetails(dataset), id);
     link.href = "/api/datasets/" + encodeURIComponent(dataset.id) + "/download";
-    link.textContent = "下载 ZIP";
-    link.setAttribute("aria-label", "下载 ZIP · " + dataset.task + " · " + dataset.id);
+    link.textContent = t("下载 ZIP");
+    link.setAttribute("aria-label", t("下载 ZIP") + " · " + dataset.task + " · " + dataset.id);
     row.append(info, link);
     el("dataset-list").append(row);
   }
@@ -494,8 +527,8 @@ function renderArchives(datasets) {
 function renderOutputPaths(paths) {
   el("dataset-paths").hidden = !paths;
   if (!paths) return;
-  text("dataset-raw-root", "原始录制 · " + paths.raw);
-  text("dataset-default-root", "默认导出目录 · " + paths.default);
+  text("dataset-raw-root", t("原始录制 · {path}", {path:paths.raw}));
+  text("dataset-default-root", t("默认导出目录 · {path}", {path:paths.default}));
   if (visibleOutputRoot !== paths.current) {
     visibleOutputRoot = paths.current;
     el("dataset-output-root").value = paths.current;
@@ -503,15 +536,16 @@ function renderOutputPaths(paths) {
 }
 function renderCatalog() {
   renderOutputPaths(catalog?.paths);
-  let status = "数据目录暂不可用";
+  let status = t("数据目录暂不可用");
   if (catalog) {
     const job = catalog.job;
-    if (job.state === "running") status = "正在转换已保存回合…";
-    else if (job.state === "failed") status = "转换失败" + (job.error ? " · " + job.error : "");
-    else if (job.state === "complete") status = "转换完成，可下载 ZIP。";
-    else status = catalog.available ? "" : "当前环境未启用转换功能。";
+    if (job.state === "running") status = t("正在转换已保存回合…");
+    else if (job.state === "failed") status = [t("转换失败"), diagnostic(job.error)].filter(Boolean).join(" · ");
+    else if (job.state === "complete") status = t("转换完成，可下载 ZIP。");
+    else status = catalog.available ? "" : t("当前环境未启用转换功能。");
     if (catalog.export_queue) {
-      status = [status, "排队 " + catalog.export_queue + " 个导出任务"].filter(Boolean).join(" · ");
+      status = [status, t("排队 {count} 个导出任务", {count:catalog.export_queue})]
+        .filter(Boolean).join(" · ");
     }
     const episodes = JSON.stringify(catalog.episodes), datasets = JSON.stringify(catalog.datasets);
     if (episodes !== episodeKey) {
@@ -532,14 +566,16 @@ function renderCatalog() {
     meter.max = progress.target;
     meter.value = progress.saved;
     const remaining = Math.max(0, progress.target - progress.saved);
-    text("batch-status", "已保存 " + progress.saved + " / " + progress.target + " 条 · " +
-      (batch.sealed ? "本批录制已结束" : "还差 " + remaining + " 条"));
-    text("batch-encoding", "已转换 " + progress.converted + " 条 · " +
-      (progress.running === "final" ? "正在打包 ZIP" :
-        "转换中 " + (progress.running ? 1 : 0) + " 条 · 队列 " + progress.queued + " 条"));
+    text("batch-status", t("已保存 {saved} / {target} 条", progress) + " · " +
+      (batch.sealed ? t("本批录制已结束") : t("还差 {count} 条", {count:remaining})));
+    text("batch-encoding", t("已转换 {count} 条", {count:progress.converted}) + " · " +
+      (progress.running === "final" ? t("正在打包 ZIP") :
+        t("转换中 {running} 条 · 队列 {queued} 条", {
+          running:progress.running ? 1 : 0, queued:progress.queued
+        })));
   } else {
     text("batch-status", batch?.episodes?.length ?
-      "本批已保存 " + batch.episodes.length + " 条" : "填写任务和目标条数后开始录制。");
+      t("本批已保存 {count} 条", {count:batch.episodes.length}) : t("填写任务和目标条数后开始录制。"));
     text("batch-encoding", "");
   }
   const errors = progress?.errors || {};
@@ -551,8 +587,9 @@ function renderCatalog() {
     list.replaceChildren();
     for (const [episode, reason] of Object.entries(errors)) {
       const item = document.createElement("li"), retry = document.createElement("button");
-      item.textContent = (episode === "final" ? "打包" : episode) + "失败 · " + reason + " ";
-      retry.textContent = "重试";
+      item.textContent = t("{job}失败", {job:episode === "final" ? t("打包") : episode}) +
+        " · " + diagnostic(reason) + " ";
+      retry.textContent = t("重试");
       retry.onclick = async () => {
         retry.disabled = true;
         try {
@@ -571,7 +608,7 @@ function renderCatalog() {
     }
   }
   const submitting = action === "export" || action === "finish-batch";
-  text("dataset-status", exportError || (submitting ? "正在提交转换任务…" : status));
+  text("dataset-status", diagnostic(exportError) || (submitting ? t("正在提交转换任务…") : status));
 }
 async function update() {
   if (updating || action) return;
@@ -590,7 +627,7 @@ async function update() {
 }
 async function change(id) {
   if (action || el(id).disabled) return;
-  if (id === "discard" && !confirm("丢弃当前回合？该回合不会导出。")) return;
+  if (id === "discard" && !confirm(t("丢弃当前回合？该回合不会导出。"))) return;
   const prompt = el("task").value.trim();
   if (id === "record" && !prompt) {
     updateControls();
@@ -638,8 +675,18 @@ for (const id of endpoints) el(id).onclick = () => change(id);
 el("task").addEventListener("input", updateControls);
 el("motion-confirmed").checked = false;
 el("motion-confirmed").onchange = updateControls;
-function renderDeskReadiness(summary, state, detail = "") {
-  el("desk-readiness").dataset.state = state;
+function renderDeskReadiness() {
+  if (!deskState && !deskReadFailed) return;
+  const fci = {active:"FCI 已开启", inactive:"FCI 未开启", unknown:"FCI 状态无法确认"};
+  const brakes = {locked:"关节已锁定", unlocked:"关节已解锁", unknown:"关节锁状态无法确认"};
+  const locked = deskState?.locked_joints.map(joint => "J" + joint).join(t("、"));
+  const summary = t(fci[deskState?.fci] || fci.unknown) + " · " +
+    t(brakes[deskState?.brakes] || brakes.unknown) + (locked ? " (" + locked + ")" : "");
+  const detail = deskReadFailed ? t("无法读取 Desk 状态，启动跟随暂不可用。") :
+    deskState.issues.filter(issue => issue.startsWith("无法确认") ||
+      issue.startsWith("缺少") || issue.includes("配置无效")).map(issue => diagnostic(issue)).join(" · ");
+  const blocked = deskState?.fci === "inactive" || deskState?.brakes === "locked";
+  el("desk-readiness").dataset.state = deskReady ? "ready" : blocked ? "blocked" : "unknown";
   text("desk-summary", summary);
   el("desk-detail").hidden = !detail;
   text("desk-detail", detail);
@@ -648,31 +695,18 @@ async function updateDeskReadiness() {
   if (!deskRequired || checkingDesk) return;
   checkingDesk = true;
   try {
-    const state = await api("desk-readiness");
-    deskReady = state.ready === true;
-    const fci = {active:"FCI 已开启", inactive:"FCI 未开启", unknown:"FCI 状态无法确认"};
-    const brakes = {locked:"关节已锁定", unlocked:"关节已解锁", unknown:"关节锁状态无法确认"};
-    const locked = state.locked_joints.map(joint => "J" + joint).join("、");
-    const summary = fci[state.fci] + " · " + brakes[state.brakes] +
-      (locked ? "（" + locked + "）" : "");
-    const details = state.issues.filter(issue => issue.startsWith("无法确认") ||
-      issue.startsWith("缺少") || issue.includes("配置无效"));
-    const blocked = state.fci === "inactive" || state.brakes === "locked";
-    renderDeskReadiness(summary, deskReady ? "ready" : blocked ? "blocked" : "unknown",
-      details.join(" · "));
+    deskState = await api("desk-readiness");
+    deskReady = deskState.ready === true;
+    deskReadFailed = false;
   } catch {
+    deskState = null;
     deskReady = false;
-    renderDeskReadiness("FCI 状态无法确认 · 关节锁状态无法确认", "unknown",
-      "无法读取 Desk 状态，启动跟随暂不可用。");
+    deskReadFailed = true;
   } finally {
     checkingDesk = false;
+    renderDeskReadiness();
     updateControls();
   }
-}
-if (deskRequired) {
-  el("desk-readiness").hidden = false;
-  updateDeskReadiness();
-  setInterval(updateDeskReadiness, 1000);
 }
 async function changeFollow(start) {
   const button = el(start ? "follow-start" : "follow-stop");
@@ -727,6 +761,19 @@ for (const tile of panels) {
       // Device status polling reports disconnects.
     } finally { tile.fetching = false; }
   }, 170);
+}
+setupLanguage(el("ui-language"));
+document.addEventListener("franka-language-change", () => {
+  episodeKey = datasetKey = errorKey = "";
+  renderCapture();
+  renderCatalog();
+  renderDeskReadiness();
+  updateControls();
+});
+if (deskRequired) {
+  el("desk-readiness").hidden = false;
+  updateDeskReadiness();
+  setInterval(updateDeskReadiness, 1000);
 }
 update();
 setInterval(update, 750);

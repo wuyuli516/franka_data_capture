@@ -13,6 +13,7 @@ DOWNLOAD = re.compile(r"/api/datasets/([A-Za-z0-9_-]{1,128})/download")
 PREVIEW = re.compile(r"/preview/(default|left|right)/(color\.jpg|depth\.jpg|rgbd\.json)")
 PAGES = {
     "/": ("operator_page.html", "text/html; charset=utf-8"),
+    "/assets/operator_language.mjs": ("operator_language.mjs", "text/javascript; charset=utf-8"),
     "/assets/startup-alignment.mjs": ("startup_alignment.mjs", "text/javascript; charset=utf-8"),
 }
 HANDOFF_SETTINGS_PATH = "/api/follow/tolerances"

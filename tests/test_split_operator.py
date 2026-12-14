@@ -81,6 +81,8 @@ def test_split_ui_can_request_follow_and_restart_independently(tmp_path):
             status, page = request(address, "/")
             assert status == 200
             assert b"motion-confirmed" in page
+            assert b'id="ui-language"' in page
+            assert request(address, "/assets/operator_language.mjs")[0] == 200
             assert request(address, "/assets/startup-alignment.mjs")[0] == 200
             assert (
                 request(address, "/api/status", headers={"Origin": "https://elsewhere"})[0] == 403

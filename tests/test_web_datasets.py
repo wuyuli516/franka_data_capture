@@ -158,6 +158,9 @@ def test_startup_animation_reads_local_follow_status(http):
     status, headers, script = request(http, "GET", "/assets/startup-alignment.mjs")
     assert status == 200 and headers.get_content_type() == "text/javascript"
     assert b"function armPose" in script
+    status, headers, script = request(http, "GET", "/assets/operator_language.mjs")
+    assert status == 200 and headers.get_content_type() == "text/javascript"
+    assert b"function setupLanguage" in script
     assert request(http, "GET", "/api/follow/status", Origin="http://example.org")[0] == 403
 
 

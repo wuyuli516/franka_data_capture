@@ -1,45 +1,41 @@
-# Franka 数采
+# Franka 数据采集
 
-在工控机上为现有 Franka 主从臂跟随链路录制关节、夹爪和双 RealSense RGB-D。
-浏览器可预览、录制和保存回合，把选中的同任务回合转换为 LeRobot v3，并下载包含
-RGB、8 维状态和动作、原生 Z16 深度和标定的 ZIP。数采运行在独立的 Python 3.12
-环境，只接收遥测。工控机另有一键入口，负责启动已验证的单组 FR3 跟随。
+<p>
+  <kbd><strong>简体中文</strong></kbd>
+  <a href="./README.en.md"><kbd>English</kbd></a>
+</p>
 
-## 快速开始
+用**关节空间主从遥操作**采集 Franka FR3 的示范数据。操作者用手移动主臂，Franka 从臂跟随主臂给出的关节和夹爪指令。网页同步采集 RGB-D 图像、关节反馈和动作，并将保存的回合导出为 **LeRobot v3**。
 
-需要 Linux、Git、Python 3.12 和 uv。从 GitHub 通过 HTTPS 安装，首次同步需要联网。
+## 快速体验
+
+在装有 Git、uv 和 Python 3.12 的 Linux 机器上运行：
 
 ```bash
-git clone https://github.com/KnightOrNot/franka.git
-cd franka
+git clone https://github.com/wuyuli516/franka_data_capture.git
+cd franka_data_capture
 ./scripts/install-capture.sh
-./scripts/start-capture.sh --simulate
+./scripts/start-capture.sh --simulate --dual-camera
 ```
 
-用浏览器打开 <http://127.0.0.1:8079>。模拟不需要 USB、机械臂或桌面环境，不读取
-真机站点配置，使用独立的遥测 socket 和 `data/sim/`。使用 `--simulate --dual-camera`
-可预览两路。填写任务指令和目标条数，反复录制、保存或丢弃。成功保存的回合自动转换，
-达到目标条数或点击「提前结束本批」后自动打包。完成后可在「已转换数据集」下载 ZIP。
+打开 <http://127.0.0.1:8079>，可在右上角切换界面语言。填一条任务指令，目标条数设为 **1**，录制并保存一条模拟示范。转换完成后，从「已转换数据集」下载 ZIP。模拟模式使用合成图像和关节数据。
 
-在工控机按照[部署说明](docs/deployment.md)准备好站点配置后，日常只需运行：
+## 连续录制
 
-```bash
-./scripts/start-session.sh
-```
+1. **准备录制。** 查看相机画面和主从臂实时对齐。开始新的一批前，填写非空 Prompt 和目标条数。需要更换起始位时，使用「开始设置 Initial Pose」和「确定 Initial Pose」。
+2. **录制回合。** 点「开始录制」执行一次示范，然后选「保存」或「丢弃」。保存通过校验后自动排队转换。满足下一条的开录条件后，可以边转换边录制。
+3. **完成本批。** 到达目标条数后自动打包，也可以点击「提前结束本批」。下载 ZIP 后，解压其中的 `dataset/` 即可用 LeRobot v3 读取。
 
-不需要另跑 1–4。启动命令如有需要，只在开放网页前询问一次系统 sudo 授权。
-网页打开后，在「查看启动动作」里核对目标并勾选现场安全确认，再点「启动跟随」。
-启用了 Desk 检查的独立 UI 在页首显示 FCI 和关节锁状态。
-也可以选择已保存的同任务回合，点击「转换所选回合为 LeRobot」。手动导出和批内转换
-一次运行一个任务，待处理的手动任务显示在排队数量中。转换期间仍可以开始和保存录制。
-「停止跟随」只结束控制链，网页和预览保持可用。
+页面显示已保存、还差几条、已转换和排队数量。需要单独导出已保存的回合时，选择同一任务且相机配置兼容的回合，点「转换所选回合为 LeRobot」。手动导出与批内自动转换共用队列。
 
-网页只监听工控机的 <http://127.0.0.1:8078>，本地电脑通过 SSH 端口转发访问。
-结束整次会话前先保存或丢弃当前回合，再按 `Ctrl+C` 并等夹爪连接关闭。退出时不会
-主动开合夹爪或归零。只看预览或转换历史数据
-可用不控制跟随的 `./scripts/start-capture.sh`。
+## 数据格式
 
-- [工控机安装、SSH 访问、现场验收和回退](docs/deployment.md)
-- [原始回合、ZIP 格式和离线命令](docs/episodes.md)
+| 字段 | 内容 |
+| --- | --- |
+| `observation.images.left`、`observation.images.right` | 左、右相机 RGB 视频 |
+| `observation.state` | 8 维，7 个实测关节角（rad）和实测夹爪开口（m） |
+| `action` | 8 维，7 个目标关节角（rad）和目标夹爪开口（m） |
+| 任务指令 | 录制时填写的 Prompt |
+| 配套文件 | 原生 16 位深度 PNG、相机标定与帧对齐记录 |
 
-开发检查用 `make verify`。`make test-export` 会实际导出并用 LeRobot 回读数据集。
+双相机和动作按时间戳配对，原始帧和时间戳独立保存。 [数据字段和对齐规则](https://github.com/wuyuli516/franka_data_capture/blob/main/docs/episodes.md#机器人字段)

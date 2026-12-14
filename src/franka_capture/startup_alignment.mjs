@@ -1,3 +1,5 @@
+import { translate as t } from "./operator_language.mjs";
+
 // Joint origins and X rotations from libfranka's FR3 URDF, joint1 through joint7.
 // The leader is drawn in the same normalized kinematic coordinates as the FR3.
 const FR3_JOINTS = [
@@ -26,7 +28,7 @@ const mul = (v, s) => v.map(value => value * s);
 const dot = (a, b) => a.reduce((sum, value, index) => sum + value * b[index], 0);
 const fmt = n => Math.abs(n).toFixed(1);
 const signed = n => (n < 0 ? "−" : "+") + fmt(n);
-const jointName = i => i === CLAW ? "夹爪手柄" : "J" + (i + 1);
+const jointName = i => i === CLAW ? t("夹爪手柄") : "J" + (i + 1);
 
 function transform(frame, vector) {
   return frame.reduce((point, axis, i) => add(point, mul(axis, vector[i])), BASE);
@@ -183,7 +185,7 @@ function draw(canvas, view, zoom, measured, target, selected, direction, demo) {
   if (!measured) {
     ctx.font = "14px system-ui";
     ctx.fillStyle = "#546771";
-    ctx.fillText("等待实时读数", 14, 24);
+    ctx.fillText(t("等待实时读数"), 14, 24);
     return;
   }
   const {pose, color} = measured;
@@ -222,10 +224,11 @@ export function createAlignmentPanel(root) {
   };
 
   function render(now = performance.now()) {
-    if (root.hidden || !root.open) return;
     const data = feedback;
     const valid = data?.leader_online;
     const phase = data?.return_phase;
+    if (title) title.textContent = t(phase ? "实时对齐动画 · 示范起始位" : "实时对齐动画 · 启动前");
+    if (root.hidden || !root.open) return;
     const automaticReturn = phase === "pending" || phase === "returning";
     const [active, move] = valid ? latestGuide() : [-1, {direction: 0}];
     const target = data ? armPose(data.target_angles_deg, data.target_opening) : null;
@@ -252,16 +255,15 @@ export function createAlignmentPanel(root) {
     zoomOut.disabled = zoom <= MIN_ZOOM;
     zoomIn.disabled = zoom >= MAX_ZOOM;
     guide.disabled = !valid || !move.direction;
-    if (title) title.textContent = phase ? "实时对齐动画 · 示范起始位" : "实时对齐动画 · 启动前";
-    const instruction = valid ? jointName(active) + " · " + move.label +
-      (move.level === "over" ? " · 超出对齐范围" : "") : "等待小主臂反馈";
+    const instruction = valid ? jointName(active) + " · " + t(move.label) +
+      (move.level === "over" ? " · " + t("超出对齐范围") : "") : t("等待小主臂反馈");
     if (automaticReturn) {
-      message.textContent = "大臂正在回起始位，到位后再对齐小主臂";
+      message.textContent = t("大臂正在回起始位，到位后再对齐小主臂");
     } else if (animation) {
-      message.textContent = "橙色虚线正在演示 " + jointName(animation.joint) + " 的方向";
+      message.textContent = t("橙色虚线正在演示 {joint} 的方向", {joint:jointName(animation.joint)});
     } else {
-      message.textContent = phase === "awaiting_leader" ? "大臂已回位 · " + instruction
-        : phase === "failed" ? "请遥操回起始位 · " + instruction : instruction;
+      message.textContent = phase === "awaiting_leader" ? t("大臂已回位") + " · " + instruction
+        : phase === "failed" ? t("请遥操回起始位") + " · " + instruction : instruction;
     }
     rows.forEach(({row, button, cells}, i) => {
       const grip = i === CLAW, unit = grip ? "%" : "°";
@@ -270,6 +272,7 @@ export function createAlignmentPanel(root) {
       const hint = valid ? adjustment(differences[i],
         grip ? data.gripper_limit_pp : data.joint_limit_deg, grip) : null;
       row.dataset.level = hint?.level || "";
+      button.textContent = jointName(i);
       button.setAttribute("aria-pressed", String(i === active));
       cells[0].textContent = (valid ? value.toFixed(1) + unit : "—") + " / " +
         (data ? targetValue.toFixed(1) + unit : "—");
@@ -277,10 +280,10 @@ export function createAlignmentPanel(root) {
       const followerError = phase === "awaiting_leader" && !grip
         ? data.follower_joints_deg?.[i] : null;
       cells[1].textContent = valid ? signed(axisError) + (grip ? " pp" : "°") +
-        (Number.isFinite(followerError) ? " / 大臂 " + signed(followerError) + "°" : "") +
-        (hint.level === "over" ? " 超限" : "") : "—";
-      cells[2].textContent = hint?.label || "—";
-      cells[3].textContent = trends[i]?.until > now ? trends[i].label : "—";
+        (Number.isFinite(followerError) ? " / " + t("大臂") + " " + signed(followerError) + "°" : "") +
+        (hint.level === "over" ? " " + t("超限") : "") : "—";
+      cells[2].textContent = hint ? t(hint.label) : "—";
+      cells[3].textContent = trends[i]?.until > now ? t(trends[i].label) : "—";
     });
   }
 
@@ -344,6 +347,7 @@ export function createAlignmentPanel(root) {
     });
   }
   root.addEventListener("toggle", () => render());
+  document.addEventListener("franka-language-change", () => render());
   guide.onclick = () => {
     if (!feedback?.leader_online || animation) return;
     const [joint, move] = latestGuide();
