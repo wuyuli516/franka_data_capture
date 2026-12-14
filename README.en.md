@@ -1,8 +1,9 @@
 # Franka Data Capture
 
 <p>
-  <a href="./README.md"><kbd>Simplified Chinese</kbd></a>
-  <kbd><strong>English</strong></kbd>
+  <a href="./README.md"><img src="./docs/assets/readme-language/zh-link.png" width="182" height="54"
+       alt="Simplified Chinese"></a><img src="./docs/assets/readme-language/en-current.png"
+       width="102" height="54" alt="English (current language)">
 </p>
 
 Collect Franka FR3 demonstrations using **joint-space leader–follower teleoperation**. The operator moves a leader arm by hand, and the Franka follower tracks its joint and gripper commands. The browser interface records synchronized RGB-D images, joint feedback, and actions, then exports saved episodes to **LeRobot v3**.

@@ -1,8 +1,9 @@
 # Franka 数据采集
 
 <p>
-  <kbd><strong>简体中文</strong></kbd>
-  <a href="./README.en.md"><kbd>English</kbd></a>
+  <img src="./docs/assets/readme-language/zh-current.png" width="108" height="54"
+       alt="简体中文（当前语言）"><a href="./README.en.md"><img
+       src="./docs/assets/readme-language/en-link.png" width="102" height="54" alt="English"></a>
 </p>
 
 用**关节空间主从遥操作**采集 Franka FR3 的示范数据。操作者用手移动主臂，Franka 从臂跟随主臂给出的关节和夹爪指令。网页同步采集 RGB-D 图像、关节反馈和动作，并将保存的回合导出为 **LeRobot v3**。
