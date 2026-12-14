@@ -81,7 +81,8 @@ def test_split_ui_can_request_follow_and_restart_independently(tmp_path):
             status, page = request(address, "/")
             assert status == 200
             assert b"motion-confirmed" in page
-            assert b'id="ui-language"' in page
+            assert b'role="radiogroup" aria-labelledby="ui-language-label"' in page
+            assert page.count(b'type="radio" name="franka-language"') == 2
             assert request(address, "/assets/operator_language.mjs")[0] == 200
             assert request(address, "/assets/startup-alignment.mjs")[0] == 200
             assert (

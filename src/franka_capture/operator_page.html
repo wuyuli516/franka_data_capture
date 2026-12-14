@@ -9,8 +9,18 @@ body { font:16px system-ui,sans-serif; margin:auto; padding:1.5rem 1rem;
 .page-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
                gap:.5rem 1rem; margin:0 0 .75rem }
 h1 { margin:0 }
-.page-header label { display:flex; align-items:center; gap:.5rem }
-#ui-language { font:inherit; padding:.35rem }
+.language-switch { display:flex; align-items:center; gap:.65rem; color:#405360 }
+.language-options { display:inline-flex; gap:.2rem; padding:.25rem; border:1px solid #ccdae4;
+                    border-radius:.75rem; background:#eaf0f4 }
+.language-option { position:relative; display:block; cursor:pointer }
+.language-option input { position:absolute; inset-inline-start:50%; width:1px; height:1px;
+                         margin:0; padding:0; opacity:0 }
+.language-option span { display:grid; place-items:center; box-sizing:border-box;
+                        min-inline-size:5.25rem; min-block-size:2.75rem; padding:.25rem .75rem;
+                        border-radius:.5rem; font-weight:650; color:#354c5b }
+.language-option:hover span { background:#f9fbfc }
+.language-option input:checked + span { background:#164d72; color:white }
+.language-option input:focus-visible + span { outline:2px solid #17688a; outline-offset:2px }
 h2 { margin:0 0 .5rem; font-size:1.2rem }
 p { line-height:1.5 }
 section { padding:1rem; border:1px solid #dce2e5; border-radius:.6rem;
@@ -93,11 +103,17 @@ button:not(:disabled), label:has(input:not(:disabled)) { cursor:pointer }
 <main>
 <header class="page-header">
 <h1 data-i18n>Franka 数采</h1>
-<label><span data-i18n>界面语言</span>
-<select id="ui-language">
-<option value="zh-CN" lang="zh-CN">简体中文</option>
-<option value="en" lang="en">English</option>
-</select></label>
+<div class="language-switch">
+<span id="ui-language-label" data-i18n>界面语言</span>
+<div id="ui-language" class="language-options" role="radiogroup" aria-labelledby="ui-language-label">
+<label class="language-option">
+<input type="radio" name="franka-language" value="zh-CN" checked>
+<span lang="zh-CN">简体中文</span></label>
+<label class="language-option">
+<input type="radio" name="franka-language" value="en">
+<span lang="en">English</span></label>
+</div>
+</div>
 </header>
 <div id="desk-readiness" class="desk-readiness" role="status" aria-atomic="true" hidden>
 <p id="desk-summary" data-i18n>正在核对 FCI 和关节锁…</p>

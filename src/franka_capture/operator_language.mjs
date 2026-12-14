@@ -227,7 +227,8 @@ export function diagnostic(message = "", language = currentLanguage) {
     .replace(/^请求失败$/, "Request failed");
 }
 
-export function setupLanguage(select) {
+export function setupLanguage(control) {
+  const options = [...control.querySelectorAll('input[type="radio"]')];
   const textTargets = [...document.querySelectorAll("[data-i18n]")].map(element => [
     element, element.textContent,
   ]);
@@ -238,7 +239,7 @@ export function setupLanguage(select) {
 
   function apply(value) {
     currentLanguage = value === "en" ? "en" : "zh-CN";
-    select.value = currentLanguage;
+    for (const option of options) option.checked = option.value === currentLanguage;
     document.documentElement.lang = currentLanguage;
     for (const [element, message] of textTargets) element.textContent = translate(message);
     for (const [element, attribute, message] of attributeTargets) {
@@ -253,8 +254,9 @@ export function setupLanguage(select) {
     // The language can still be changed when browser storage is blocked.
   }
   apply(savedLanguage);
-  select.addEventListener("change", () => {
-    apply(select.value);
+  control.addEventListener("change", event => {
+    if (!event.target.checked) return;
+    apply(event.target.value);
     try {
       localStorage.setItem(storageKey, currentLanguage);
     } catch {
