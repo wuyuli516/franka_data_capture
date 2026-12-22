@@ -39,6 +39,35 @@ class SimulatedAlignment:
         )
 
 
+def test_fr3_leader_whole_turns_use_joint_range_midpoints():
+    expected = [0.2, -0.3, 0.1, -2.7, -0.087, 4.0, 0.988]
+    raw = expected.copy()
+    raw[3] += 2 * math.pi
+    raw[4] += 2 * math.pi
+    raw[5] -= 2 * math.pi
+    raw[6] -= 2 * math.pi
+    assert bridge.unwrap_fr3_leader_joints(raw) == pytest.approx(expected)
+
+
+def test_fr3_leader_rebasing_preserves_startup_alignment_limit():
+    follower = [0.0, 0.0, 0.0, -1.5, -0.012, 1.5, 0.783, 0.5]
+    raw = [0.0, 0.0, 0.0, -1.5, 6.196, 1.5, -5.295]
+    main = SimulatedAlignment([*raw, 0.5])
+    main.position = np.array(follower)
+    main.target = main.position.copy()
+    with pytest.raises(ValueError, match=r"initial.*J5.*6[.]208 rad"):
+        main.align()
+    assert not main.commands
+
+    main.leader = np.array([*bridge.unwrap_fr3_leader_joints(raw), 0.5])
+    assert main.align() == pytest.approx(main.leader)
+
+    raw[2] = 0.926
+    main.leader = np.array([*bridge.unwrap_fr3_leader_joints(raw), 0.5])
+    with pytest.raises(ValueError, match=r"initial.*J3.*0[.]926 rad"):
+        main.align()
+
+
 def test_fr3_alignment_moves_gradually_and_waits_for_feedback():
     test = SimulatedAlignment([0.65, -0.60, 0.0, 0.35, 0.0, 0.0, 0.0, 0.2])
     handoff = test.align()

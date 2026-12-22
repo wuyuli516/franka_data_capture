@@ -4,6 +4,7 @@ import json
 import math
 import sys
 import time
+from pathlib import Path
 
 from dynamixel_sdk import COMM_SUCCESS, GroupSyncRead, PacketHandler, PortHandler
 from teleop.agents.teleop_agent import PORT_CONFIG_MAP
@@ -14,6 +15,10 @@ def signed_angle(value):
 
 
 def run(device):
+    # This reader runs in the teleop Python environment, alongside the capture checkout.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from franka_capture.bridge import unwrap_fr3_leader_joints
+
     mapping = PORT_CONFIG_MAP[device]
     grip_id, opened_deg, closed_deg = mapping.gripper_config
     ids = (*mapping.joint_ids, grip_id)
@@ -31,10 +36,10 @@ def run(device):
                 reader.isAvailable(servo, address, size) for servo in ids
             ):
                 angles = [signed_angle(reader.getData(servo, address, size)) for servo in ids]
-                joints = [
+                joints = unwrap_fr3_leader_joints(
                     (angles[i] - mapping.joint_offsets[i]) * mapping.joint_signs[i]
                     for i in range(7)
-                ]
+                )
                 closure = (math.degrees(angles[-1]) - opened_deg) / (closed_deg - opened_deg)
                 print(json.dumps([*joints, 1.0 - max(0.0, min(1.0, closure))]), flush=True)
             time.sleep(0.15)

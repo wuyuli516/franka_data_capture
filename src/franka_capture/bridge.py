@@ -10,6 +10,22 @@ from pathlib import Path
 from typing import Iterable, List
 
 
+# Midpoints of the published Franka Research 3 joint position ranges.
+FR3_LEADER_JOINT_CENTER_RAD = (0.0, 0.0, 0.0, -1.59695, 0.0, 2.5307, 0.0)
+
+
+def unwrap_fr3_leader_joints(joints: Iterable[float]) -> List[float]:
+    """Choose the equivalent encoder angle nearest each FR3 range midpoint."""
+    angles = list(joints)
+    if len(angles) != len(FR3_LEADER_JOINT_CENTER_RAD):
+        raise ValueError("FR3 leader feedback must contain seven joint angles")
+    turn = 2 * math.pi
+    return [
+        angle - turn * round((angle - center) / turn)
+        for angle, center in zip(angles, FR3_LEADER_JOINT_CENTER_RAD)
+    ]
+
+
 def fr3_feedback_in_action_coordinates(feedback: Iterable[float]) -> List[float]:
     """Copy the seven FR3 joints and convert opening feedback to closure for startup."""
     try:
