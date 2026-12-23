@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{BROWSER_TITLE}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f4;color:#142b36;font:15px/1.45 system-ui,"Noto Sans CJK SC",sans-serif}
+main{max-width:1250px;margin:auto;padding:22px clamp(10px,3vw,34px) 40px}
+h1{margin:0;font-size:32px;letter-spacing:-.02em}
+h2{margin:0;font-size:17px}
+header,.toolbar,.settings,.review,.timeline{display:flex;align-items:center;flex-wrap:wrap;gap:9px 13px}
+header{justify-content:space-between;margin-bottom:14px}
+header span{border-radius:999px;padding:5px 12px;background:#dce9ed;color:#284b5a}
+button,select,input{font:inherit}
+button,select,input[type=number],input[type=text]{background:#fff;color:#142b36;border:1px solid #9baeb8;border-radius:6px;padding:7px 11px;min-height:39px}
+button{cursor:pointer}button:disabled,select:disabled{cursor:default;opacity:.48}
+.primary{background:#096057;border-color:#096057;color:white}
+.stop{border-color:#a33a24;color:#a33a24}
+#prompt,#message,#limits{margin:7px 0 11px;color:#465e68}
+#message[data-error=true],#limits[data-error=true]{color:#9b3019}
+.panel{margin-top:12px;background:white;border:1px solid #cad6dd;border-radius:8px;padding:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:9px}
+figure{margin:0;min-width:0}figcaption{padding-bottom:4px;font-weight:620}
+.frame{background:#23343c;aspect-ratio:4/3;position:relative;display:grid;place-items:center;color:#dbe7eb;isolation:isolate}
+img{width:100%;height:100%;object-fit:contain;grid-area:1/1;position:absolute}
+img:not([src]){visibility:hidden}
+.crop{position:absolute;left:30.3125%;top:.4167%;width:67.1875%;height:71.6667%;border:2px solid #ffe28a;pointer-events:none}
+.crop::after{content:"模型裁剪范围";position:absolute;left:0;bottom:0;background:#ffe28a;color:#292612;padding:2px 6px;font-size:12px}
+details{margin-top:8px}summary{cursor:pointer}
+.timeline{justify-content:space-between;margin-top:8px}
+input[type=range]{flex:1;min-width:120px;accent-color:#096057}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;border-bottom:1px solid #e4ecef;text-align:right}
+th:first-child,td:first-child{text-align:left}
+tr[data-clipped=true]{background:#fff0d5;color:#783b10}
+.review{margin-top:10px}input[type=text]{flex:1;min-width:110px}
+.trial-progress{display:grid;grid-template-columns:minmax(100px,1fr) auto;gap:10px;align-items:center;margin-top:12px}
+progress{width:100%;height:14px;accent-color:#096057}
+.trial-settings{margin-top:8px}
+.verdict{background:#e8f4ec;border-color:#608c70;color:#1c5732}
+.recording-path{display:block;overflow-wrap:anywhere;margin:8px 0;color:#2a4958}
+#confirm-recording[data-confirmed=true]{background:#e8f4ec;border-color:#608c70;color:#1c5732;opacity:1}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid #287b97;outline-offset:2px}
+@media(max-width:560px){.toolbar button{flex:1 1 auto}.settings{gap:6px}.panel{padding:8px}th,td{padding:3px}.grid{gap:5px}h1{font-size:25px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>{{HEADER_TITLE}}</h1><span id="mode">只读预览</span></header>
+<div class="settings">
+  <label for="task">任务</label><select id="task" disabled></select>
+  <label for="execute">每块执行</label><input id="execute" type="number" min="1" max="25" value="10" style="width:74px">
+  <span>模型每次预测 25 步</span>
+</div>
+<p id="prompt" lang="en"></p>
+<div class="toolbar">
+  <button id="predict" type="button">预测一次</button>
+  <button id="home" type="button">到 Initial Pose</button>
+  <button id="start" type="button" class="primary">开始真机推理</button>
+  <button id="stop" type="button" class="stop">提前终止并回位</button>
+  <button id="hold" type="button" class="stop">停止并保持</button>
+  <button id="release" type="button">释放控制</button>
+  <button id="pause" type="button">暂停预览</button>
+</div>
+<p id="message" role="status">正在连接页面</p>
+<section class="panel" aria-labelledby="trials-label">
+  <h2 id="trials-label">当前任务进度</h2>
+  <div class="settings trial-settings">
+    <label for="goal">目标次数</label><input id="goal" type="number" min="1" step="1" placeholder="次数" style="width:90px">
+    <button id="save-goal" type="button">保存目标</button>
+    <button id="new-series" type="button" hidden>新建一组</button>
+  </div>
+  <div class="trial-progress">
+    <progress id="progress" max="1" value="0" aria-labelledby="trials-label"></progress>
+    <span id="counts" role="status">请设置目标次数</span>
+  </div>
+  <div class="settings trial-settings">
+    <label for="trial-name">自定义英文名称（可选）</label>
+    <input id="trial-name" type="text" maxlength="96" placeholder="eggplant-left"
+           pattern="[A-Za-z0-9 _\-]*" title="英文字母、数字、空格、连字符和下划线">
+    <button id="check-recording" type="button">检查本轮保存位置</button>
+    <button id="confirm-recording" type="button" aria-describedby="recording-path recording-space" disabled>确认本轮保存路径</button>
+  </div>
+  <code id="recording-path" class="recording-path"></code>
+  <div id="recording-space" role="status"></div>
+  <div id="result" class="review" hidden>
+    <button id="success" type="button" class="verdict">任务成功完成</button>
+    <button id="fail" type="button" class="stop">任务失败</button>
+    <button id="skip" type="button" hidden>跳过，不计入进度</button>
+    <input id="notes" type="text" maxlength="1000" aria-label="结果备注" placeholder="备注（可选）">
+  </div>
+</section>
+<section class="panel" aria-labelledby="views-label">
+  <h2 id="views-label">现场画面</h2>
+  <div class="grid">
+    <figure><figcaption>固定主相机</figcaption><div class="frame">等待相机<img id="live-fixed" alt="当前主相机"><span class="crop" aria-label="主相机裁剪范围"></span></div></figure>
+    <figure><figcaption>腕部相机</figcaption><div class="frame">等待相机<img id="live-wrist" alt="当前腕部相机"></div></figure>
+  </div>
+  <p id="camera-status"></p>
+  <details><summary>训练参考帧</summary><div class="grid">
+    <figure><figcaption>固定主相机</figcaption><div class="frame"><img id="ref-fixed" alt="主相机训练参考"><span class="crop" aria-label="主相机裁剪范围"></span></div></figure>
+    <figure><figcaption>腕部相机</figcaption><div class="frame"><img id="ref-wrist" alt="腕部相机训练参考"></div></figure>
+  </div></details>
+</section>
+<section class="panel" aria-labelledby="prediction-label">
+  <h2 id="prediction-label">动作预览</h2>
+  <p id="prediction-info">等待一次预测</p>
+  <div id="action-view" hidden>
+    <div class="timeline"><label for="step">预测步 <output id="step-label">1 / 25</output></label>
+      <input id="step" type="range" min="1" max="25" value="1" step="1">
+    </div>
+    <p id="limits"></p>
+    <table><thead><tr><th>维度</th><th>请求时实测</th><th>模型目标</th><th>目标差值</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+</section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const tasks = new Map();
+const names = ["茄子 · 紫盘到黄盘", "胡萝卜 · 黄盘到紫盘", "辣椒 · 紫盘到黄盘", "茄子 · 黄盘到紫盘"];
+let status = {phase:"idle",motion_enabled:false}, prediction, requestId, commandBusy = false, paused = false;
+let localMessage = "";
+let series, loadedSeriesKey;
+let recordingRoot = "", recording, recordingConfirmed = false;
+const views = ["fixed","wrist"];
+async function get(path, options) {
+  const response = await fetch(path, {...options, cache:"no-store", signal:AbortSignal.timeout(8000)});
+  const body = await response.json();
+  if (!response.ok) throw Error(body.error || "请求失败");
+  return body;
+}
+function setButtons() {
+  const moving = ["preparing","starting","homing","running","tracking_wait","returning"].includes(status.phase);
+  const busy = moving || commandBusy || ["predicting","saving"].includes(status.phase);
+  const executing = ["running","tracking_wait"].includes(status.phase);
+  const pending = series?.pending_run;
+  const complete = series && series.completed >= series.goal;
+  const next = Boolean(series?.completed);
+  el("mode").textContent = status.motion_enabled
+    ? (status.runtime_ready ? "真机控制已就绪" : "真机控制待启动") : "只读预览";
+  el("task").disabled = busy || !tasks.size;
+  el("predict").disabled = busy || !tasks.size;
+  el("home").disabled = busy || !status.motion_enabled || !tasks.size;
+  el("start").disabled = busy || !status.motion_enabled || !status.runtime_ready || !series || pending || complete ||
+    (!next && !status.at_initial) || !recording || !recordingConfirmed;
+  el("start").textContent = next ? "开始下一条推理" : "开始真机推理";
+  el("stop").disabled = !executing || status.result_pending;
+  el("hold").disabled = !moving;
+  el("release").disabled = busy || !status.runtime_ready;
+  el("execute").disabled = busy;
+  el("goal").disabled = busy || !tasks.size;
+  el("save-goal").disabled = busy || !tasks.size;
+  el("new-series").hidden = !complete;
+  el("new-series").disabled = busy || Boolean(pending);
+  el("check-recording").disabled = busy || !series || Boolean(pending) || complete;
+  el("trial-name").disabled = busy || !tasks.size;
+  el("confirm-recording").disabled = busy || !recording || recordingConfirmed;
+  el("confirm-recording").dataset.confirmed = recordingConfirmed;
+  el("confirm-recording").textContent = recordingConfirmed ? "已确认保存路径" : "确认本轮保存路径";
+  el("recording-path").textContent = recording?.path || recordingRoot;
+  el("recording-space").textContent = recording ?
+    `可用 ${(recording.free_bytes / 1073741824).toFixed(2)} GiB · 启动至少需 ${recording.minimum_bytes / 1073741824} GiB` :
+    "检查后会显示本轮的具体目录和可用空间";
+  el("result").hidden = !(executing && status.run_task === Number(el("task").value)) && !(pending && !moving);
+  for (const id of ["success","fail","skip"]) {
+    el(id).disabled = commandBusy || status.result_pending || (!executing && status.phase !== "idle");
+  }
+  if (pending && series.pending_complete === false && !executing) {
+    el("success").disabled = el("fail").disabled = true;
+  }
+  el("skip").hidden = !pending || moving;
+  el("progress").max = series?.goal || 1;
+  el("progress").value = series?.completed || 0;
+  el("counts").textContent = series
+    ? `已完成 ${series.completed} / ${series.goal} · 成功 ${series.successes} · 失败 ${series.failures}${pending ? (series.pending_complete === false ? " · 1 条录像不完整，可跳过" : " · 1 条待标记") : ""}`
+    : "请设置目标次数";
+}
+function showStatus() {
+  const state = {idle:"待机",predicting:"预测中",preparing:"正在准备本地控制链",starting:"检查起始位",homing:"正在到起始位",
+                 running:"执行中 · 录像中",tracking_wait:"暂停下发 · 等待关节追上",returning:"正在回位",saving:"正在保存本轮"};
+  const initial = status.at_initial ? " · 已确认起始位" : "";
+  el("message").textContent = localMessage || [state[status.phase], status.message].filter(Boolean).join(" · ") + initial;
+  el("message").dataset.error = Boolean(localMessage);
+}
+function changeTask() {
+  const task = tasks.get(Number(el("task").value));
+  if (!task) return;
+  el("prompt").textContent = task.prompt;
+  series = undefined;
+  loadedSeriesKey = undefined;
+  el("goal").value = "";
+  el("trial-name").value = "";
+  resetRecording();
+  loadSeries();
+  for (const view of views) el("ref-" + view).src = "/reference/" + task.id + "/" + view + ".png";
+  renderAction();
+}
+async function loadSeries() {
+  const task = Number(el("task").value);
+  const key = task + ":" + status.series_revision;
+  if (!tasks.has(task) || key === loadedSeriesKey) return;
+  try {
+    const data = await get("/api/series/" + task);
+    if (key !== Number(el("task").value) + ":" + status.series_revision) return;
+    if (series?.id !== data.series?.id || series?.goal !== data.series?.goal) {
+      el("goal").value = data.series?.goal ?? "";
+      resetRecording();
+    }
+    series = data.series;
+    loadedSeriesKey = key;
+    setButtons();
+  } catch (error) {
+    localMessage = error.message;
+    showStatus();
+  }
+}
+function renderAction() {
+  const task = tasks.get(Number(el("task").value));
+  const show = prediction && task && prediction.prompt === task.prompt;
+  el("action-view").hidden = !show;
+  if (!show) {
+    el("prediction-info").textContent = "等待当前任务的预测";
+    return;
+  }
+  const index = Number(el("step").value) - 1;
+  const action = prediction.actions[index];
+  el("step-label").textContent = (index + 1) + " / 25";
+  el("prediction-info").textContent =
+    prediction.model + " · " + prediction.time.slice(11,19) + " · " + prediction.end_to_end_ms.toFixed(0) + " ms";
+  const max = prediction.jaw_max_m;
+  const clipped = action[7] > max || action[7] < 0;
+  el("limits").dataset.error = clipped;
+  el("limits").textContent = clipped
+    ? "夹爪超限 · 模型 " + (action[7]*1000).toFixed(2) + " mm · 上限 " + (max*1000).toFixed(2) +
+      " mm · 限制后目标 " + (Math.min(max, Math.max(0, action[7]))*1000).toFixed(2) + " mm"
+    : "夹爪实测上限 " + (max*1000).toFixed(2) + " mm";
+  const rows = action.map((target, i) => {
+    const tr = document.createElement("tr");
+    const jaw = i === 7, f = jaw ? 1000 : 180/Math.PI, u = jaw ? " mm" : "°";
+    const actual = prediction.state[i], delta = f*(target-actual);
+    if (jaw && clipped) tr.dataset.clipped = "true";
+    [jaw ? "夹爪" : "J" + (i+1), (actual*f).toFixed(2)+u, (target*f).toFixed(2)+u,
+     (delta>=0?"+":"")+delta.toFixed(2)+u].forEach((value, col) => {
+      const td = document.createElement(col === 0 ? "th" : "td");
+      if (col === 0) td.scope = "row";
+      td.textContent = value;
+      tr.append(td);
+    });
+    return tr;
+  });
+  el("rows").replaceChildren(...rows);
+}
+function apply(next) {
+  status = next;
+  if (next.prediction?.request_id !== requestId) {
+    prediction = next.prediction;
+    requestId = prediction?.request_id;
+    el("step").value = 1;
+    renderAction();
+  }
+  setButtons();
+  showStatus();
+  loadSeries();
+}
+async function action(route, payload, lock = true) {
+  localMessage = "";
+  if (lock) commandBusy = true;
+  setButtons();
+  try {
+    apply(await get("/api/" + route, {method:"POST",headers:{"Content-Type":"application/json"},
+                                      body:JSON.stringify(payload)}));
+  } catch (error) {
+    localMessage = error.message;
+  } finally {
+    if (lock) commandBusy = false;
+    setButtons();
+    showStatus();
+  }
+}
+async function poll() {
+  try { apply(await get("/api/status")); } catch (error) {
+    localMessage = error.message;
+    showStatus();
+  }
+  setTimeout(poll, 500);
+}
+async function preview() {
+  if (!paused && !document.hidden) {
+    try {
+      const live = await get("/api/live");
+      if (!paused && !document.hidden) {
+        for (const view of views) el("live-" + view).src = "data:image/jpeg;base64," + live.views[view];
+        el("camera-status").textContent = "最后刷新 " + live.time.slice(11,19);
+      }
+    } catch (error) {
+      for (const view of views) el("live-" + view).removeAttribute("src");
+      el("camera-status").textContent = error.message;
+    }
+  }
+  setTimeout(preview, 420);
+}
+function payload() { return {task:Number(el("task").value), execute:Number(el("execute").value)}; }
+function resetRecording() {
+  recording = undefined;
+  recordingConfirmed = false;
+  setButtons();
+}
+el("check-recording").onclick = async () => {
+  if (!el("execute").reportValidity() || !el("trial-name").reportValidity()) return;
+  localMessage = "";
+  commandBusy = true;
+  resetRecording();
+  try {
+    recording = await get("/api/recording", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({...payload(), next:Boolean(series.completed), series_id:series.id,
+                           trial_name:el("trial-name").value}),
+    });
+  } catch (error) {
+    localMessage = error.message;
+  } finally {
+    commandBusy = false;
+    setButtons();
+    showStatus();
+  }
+};
+el("confirm-recording").onclick = () => {
+  if (!recording || el("confirm-recording").disabled) return;
+  recordingConfirmed = true;
+  setButtons();
+};
+el("execute").oninput = resetRecording;
+el("trial-name").oninput = resetRecording;
+el("task").onchange = changeTask;
+el("step").oninput = renderAction;
+el("predict").onclick = () => action("predict", payload());
+el("home").onclick = () => {
+  if (confirm("将启动本地控制，夹爪可能初始化，然后机械臂回到数采 Initial Pose。确认现场运动范围已清空？")) {
+    action("home", {...payload(), confirmed:true});
+  }
+};
+el("start").onclick = () => {
+  if (!recordingConfirmed || !recording) return;
+  const next = Boolean(series?.completed);
+  const message = next && !status.at_initial
+    ? "确认道具已重置、运动范围已清空？机械臂将先到 Initial Pose，随后开始下一条推理。"
+    : "开始后机械臂会执行模型动作。确认现场运动范围已清空？";
+  if (confirm(message)) {
+    const id = recording.recording_id;
+    resetRecording();
+    action("start", {...payload(), next, series_id:series.id, confirmed:true,
+                     recording_id:id, recording_confirmed:true});
+  }
+};
+el("stop").onclick = () => action("stop", {return_home:true}, false);
+el("hold").onclick = () => action("stop", {return_home:false}, false);
+el("release").onclick = () => {
+  paused = true;
+  el("pause").textContent = "恢复预览";
+  for (const view of views) el("live-" + view).removeAttribute("src");
+  el("camera-status").textContent = "预览已暂停";
+  action("release", {});
+};
+el("pause").onclick = () => {
+  paused = !paused;
+  el("pause").textContent = paused ? "恢复预览" : "暂停预览";
+  if (paused) {
+    for (const view of views) el("live-" + view).removeAttribute("src");
+    el("camera-status").textContent = "预览已暂停";
+  }
+};
+function saveGoal(newSeries = false) {
+  if (!el("goal").value || !el("goal").reportValidity()) {
+    el("goal").focus();
+    return;
+  }
+  action("series", {task:Number(el("task").value), goal:Number(el("goal").value), new:newSeries});
+}
+el("save-goal").onclick = () => saveGoal();
+el("new-series").onclick = () => saveGoal(true);
+async function score(label) {
+  const runId = series?.pending_run || status.run_id;
+  await action("result", {run_id:runId, label, notes:el("notes").value});
+  if (!localMessage) el("notes").value = "";
+}
+el("success").onclick = () => score("成功");
+el("fail").onclick = () => score("失败");
+el("skip").onclick = () => score("提前终止");
+setButtons();
+get("/api/tasks").then(data => {
+  recordingRoot = data.recording_root;
+  for (const task of data.tasks) {
+    tasks.set(task.id, task);
+    el("task").add(new Option(names[task.id] || task.prompt, task.id));
+  }
+  el("execute").value = data.default_execute;
+  changeTask();
+  setButtons();
+  poll();
+  preview();
+}).catch(error => {
+  localMessage = error.message;
+  showStatus();
+});
+</script>
+</body>
+</html>

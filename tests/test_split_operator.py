@@ -119,7 +119,7 @@ def test_split_ui_applies_repo_settings_to_control_backend(tmp_path):
 
 def test_standalone_ui_displays_desk_checks_and_denies_start(tmp_path, monkeypatch):
     config = tmp_path / "desk.json"
-    config.write_text(json.dumps({"address": "172.16.0.2", "certificate_sha256": "a" * 64}))
+    config.write_text(json.dumps({"address": "192.0.2.2", "certificate_sha256": "a" * 64}))
     desk = DeskReadiness(config)
     reading = {
         "/api/fci": {"status": "Inactive"},
@@ -150,7 +150,7 @@ def test_standalone_ui_displays_desk_checks_and_denies_start(tmp_path, monkeypat
 
 def test_unknown_desk_state_does_not_allow_start(tmp_path, monkeypatch):
     config = tmp_path / "desk.json"
-    config.write_text(json.dumps({"address": "172.16.0.2", "certificate_sha256": "a" * 64}))
+    config.write_text(json.dumps({"address": "192.0.2.2", "certificate_sha256": "a" * 64}))
     desk = DeskReadiness(config)
 
     def read(path):

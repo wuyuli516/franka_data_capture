@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Franka · 道具摆放对齐</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; color: #132632; background: #edf1f3;
+      font: 15px/1.5 system-ui, "Noto Sans CJK SC", sans-serif;
+    }
+    main { max-width: 1100px; padding: 24px clamp(12px, 3vw, 32px) 40px; margin: auto; }
+    h1 { margin: 0 0 12px; font-size: clamp(24px, 3.6vw, 34px); letter-spacing: -.025em; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
+    .field { display: grid; gap: 4px; }
+    label, h2 { font-weight: 650; }
+    select, button {
+      height: 43px; border: 1px solid #8c9fa7; border-radius: 7px; font: inherit;
+      background: white; color: #132632; padding: 0 12px;
+    }
+    select { min-width: min(286px, 86vw); }
+    button { min-width: 110px; cursor: pointer; }
+    button:hover { background: #dce8ed; }
+    #status { color: #285a48; margin-bottom: 9px; }
+    #status[data-state="error"] { color: #9f311c; }
+    #status[data-state="paused"] { color: #485a63; }
+    #prompt {
+      display: block; margin: 9px 0 14px; color: #445a66; min-height: 1.4em;
+      font-size: .93rem;
+    }
+    .camera { background: white; margin-top: 12px; border: 1px solid #c5d2d9; border-radius: 9px; overflow: hidden; }
+    h2 { font-size: 16px; margin: 0; padding: 8px 12px 6px; }
+    .views { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 0 8px 8px; }
+    figure { margin: 0; min-width: 0; }
+    figcaption {
+      border-top: 2px solid #385e92; padding: 5px 7px; background: #eaf0f8;
+      color: #223e68; font-size: .88rem;
+    }
+    .current figcaption { border-color: #33745c; background: #e6f2ec; color: #235644; }
+    .image { display: grid; place-items: center; background: #18262c; aspect-ratio: 4 / 3; color: #e4edef; }
+    .image img { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; }
+    .empty { grid-area: 1 / 1; text-align: center; padding: 3px; font-size: .85rem; }
+    .image:has(img[src]) .empty { display: none; }
+    :focus-visible { outline: 3px solid #1b668d; outline-offset: 2px; }
+    @media (max-width: 530px) {
+      .views { gap: 4px; padding: 0 4px 4px; }
+      #status { margin-bottom: 0; min-width: 150px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>道具摆放对齐</h1>
+    <div class="controls">
+      <div class="field">
+        <label for="task">任务</label>
+        <select id="task" disabled></select>
+      </div>
+      <button id="toggle" type="button" disabled>暂停实时画面</button>
+      <span id="status" role="status" data-state="paused">正在加载参考画面</span>
+    </div>
+    <output id="prompt" for="task" lang="en"></output>
+    <section class="camera" aria-labelledby="fixed">
+      <h2 id="fixed">固定主相机</h2>
+      <div class="views">
+        <figure>
+          <figcaption class="reference-caption">训练参考</figcaption>
+          <div class="image"><img id="ref-fixed" alt="固定主相机训练参考"><span class="empty">等待参考帧</span></div>
+        </figure>
+        <figure class="current">
+          <figcaption>当前画面</figcaption>
+          <div class="image"><img id="live-fixed" alt="固定主相机当前画面"><span class="empty">等待实时帧</span></div>
+        </figure>
+      </div>
+    </section>
+    <section class="camera" aria-labelledby="wrist">
+      <h2 id="wrist">腕部相机</h2>
+      <div class="views">
+        <figure>
+          <figcaption class="reference-caption">训练参考</figcaption>
+          <div class="image"><img id="ref-wrist" alt="腕部相机训练参考"><span class="empty">等待参考帧</span></div>
+        </figure>
+        <figure class="current">
+          <figcaption>当前画面</figcaption>
+          <div class="image"><img id="live-wrist" alt="腕部相机当前画面"><span class="empty">等待实时帧</span></div>
+        </figure>
+      </div>
+    </section>
+  </main>
+  <script>
+    const labels = {
+      0: "茄子 · 紫盘到黄盘",
+      1: "胡萝卜 · 黄盘到紫盘",
+      2: "辣椒 · 紫盘到黄盘",
+      3: "茄子 · 黄盘到紫盘",
+    };
+    const views = ["fixed", "wrist"];
+    const select = document.querySelector("#task");
+    const toggle = document.querySelector("#toggle");
+    const status = document.querySelector("#status");
+    const prompt = document.querySelector("#prompt");
+    let tasks = [];
+    let paused = false;
+    let request = null;
+    let timer;
+
+    function setStatus(text, state) {
+      if (status.textContent !== text) status.textContent = text;
+      status.dataset.state = state;
+    }
+
+    function clearLive() {
+      for (const view of views) document.getElementById(`live-${view}`).removeAttribute("src");
+    }
+
+    function selectTask() {
+      const task = tasks.find(item => String(item.id) === select.value);
+      if (!task) return;
+      prompt.textContent = task.prompt;
+      for (const view of views) {
+        document.getElementById(`ref-${view}`).src = `/reference/${task.id}/${view}.png`;
+      }
+      for (const caption of document.querySelectorAll(".reference-caption")) {
+        caption.textContent = `训练参考 · 示范 ${String(task.episode).padStart(2, "0")} · 第 0 帧`;
+      }
+    }
+
+    async function refresh() {
+      if (paused || document.hidden || request) return;
+      const current = new AbortController();
+      request = current;
+      let delay = 250;
+      const timeout = setTimeout(() => current.abort("相机请求超时"), 5000);
+      try {
+        const response = await fetch("/api/live", { cache: "no-store", signal: current.signal });
+        const live = await response.json();
+        if (!response.ok) throw new Error(live.error);
+        if (request !== current) return;
+        for (const view of views) {
+          document.getElementById(`live-${view}`).src = `data:image/jpeg;base64,${live.views[view]}`;
+        }
+        const source = live.source === "capture" ? "采集页预览" : "直接读取相机";
+        setStatus(`${source} · 最后刷新 ${live.time.slice(11, 19)}`, "live");
+      } catch (error) {
+        if (request !== current) return;
+        clearLive();
+        delay = 1800;
+        setStatus(current.signal.aborted ? String(current.signal.reason) : error.message, "error");
+      } finally {
+        clearTimeout(timeout);
+        if (request === current) {
+          request = null;
+          if (!paused && !document.hidden) timer = setTimeout(refresh, delay);
+        }
+      }
+    }
+
+    function syncPreview() {
+      clearTimeout(timer);
+      if (paused || document.hidden) {
+        if (request) request.abort();
+        request = null;
+        clearLive();
+        setStatus("实时画面已暂停", "paused");
+      } else if (!request) {
+        setStatus("正在连接相机", "paused");
+        refresh();
+      }
+    }
+
+    select.addEventListener("change", selectTask);
+    toggle.addEventListener("click", () => {
+      paused = !paused;
+      toggle.textContent = paused ? "恢复实时画面" : "暂停实时画面";
+      syncPreview();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (tasks.length) syncPreview();
+    });
+
+    fetch("/api/tasks")
+      .then(response => {
+        if (!response.ok) throw new Error("无法加载训练参考");
+        return response.json();
+      })
+      .then(result => {
+        tasks = result.tasks;
+        for (const task of tasks) select.add(new Option(labels[task.id] || task.prompt, task.id));
+        select.disabled = false;
+        toggle.disabled = false;
+        selectTask();
+        syncPreview();
+      })
+      .catch(error => setStatus(error.message, "error"));
+  </script>
+</body>
+</html>
